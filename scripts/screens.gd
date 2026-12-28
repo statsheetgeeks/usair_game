@@ -38,12 +38,14 @@ var _hint := Label.new()
 var _panels := {}
 var _tune := {}
 var _picks: Array[Button] = []
+var _quiet: Array[bool] = []        ## for each mission, whether it is one without medals
 var _brief_top: Control            ## keeps the page clear of the camera cutout
 var _brief_title: Label
 var _brief_date: Label
 var _brief_scroll: ScrollContainer
 var _brief_list: VBoxContainer      ## filled again for each mission
 var _levels: Array[Button] = []
+var _level_row: HBoxContainer
 var _level_note: Label
 var _fly: Button
 var _won_title: Label
@@ -53,6 +55,9 @@ var _replay: Button
 var _unlocked: Label
 var _action := Panel.new()
 var _action_on := false
+var _push := Vector2.ZERO           ## how far the aiming stick is pushed
+var _is_stick := false
+var _blocks: Array[Control] = []    ## health, goal and score
 var _action_label := Label.new()
 var _chapters: Array[Control] = []
 var _chapter_names: Array = []
@@ -109,6 +114,7 @@ func setup(missions: Array[Mission], chapters: Array, tune: Dictionary, sound_on
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.draw.connect(_draw_medals.bind(b))
 		_picks.append(b)
+		_quiet.append(missions[i].quiet)
 
 	_build_brief()
 	_build_pause(sound_on)
@@ -157,13 +163,14 @@ func fill_brief(sim: Sim, level: int, open_levels: int, earned: Array) -> void:
 	for o in m.objectives:
 		_row(_brief_list, _bullet(), o)
 	# The medal text ends with the score so far in brackets, which means nothing before the flight
-	_medal(_brief_list, earned[1], "Medal: " + m.medal(sim)[1].get_slice(" (", 0))
-	_medal(_brief_list, earned[2], "Medal: Take 1 hit or none")
+	if not m.quiet:
+		_medal(_brief_list, earned[1], "Medal: " + m.medal(sim)[1].get_slice(" (", 0))
+		_medal(_brief_list, earned[2], "Medal: Take 1 hit or none")
 
 	_section("How to fly this mission")
 	for g: Array in m.guide:
 		_row(_brief_list, _picture(g[0]), g[1])
-	if not m.careful:
+	if not m.careful and not m.quiet:
 		_row(_brief_list, _picture("soldier"), "%s. %s" % rule)
 
 	for i in _levels.size():
@@ -171,8 +178,9 @@ func fill_brief(sim: Sim, level: int, open_levels: int, earned: Array) -> void:
 		_levels[i].set_pressed_no_signal(i == level)
 		_levels[i].accessibility_name = Sim.LEVELS[i].name + (", locked" if i >= open_levels else "")
 		_levels[i].queue_redraw()
-	_level_note.text = LEVEL_NOTES[level]
-	if open_levels < Sim.LEVELS.size():
+	_level_row.visible = not m.quiet
+	_level_note.text = "This mission has no enemies, no score and no medals." if m.quiet else LEVEL_NOTES[level]
+	if not m.quiet and open_levels < Sim.LEVELS.size():
 		_level_note.text += " Finish on %s to unlock %s." % [Sim.LEVELS[open_levels - 1].name, Sim.LEVELS[open_levels].name]
 
 
@@ -183,6 +191,8 @@ func brief(m: Mission) -> void:
 	_won_text.text = m.won_text
 	_won_text.visible = m.won_text != ""
 	_action_on = m.action != ""
+	_is_stick = m.turrets
+	push(Vector2.ZERO)
 	_action_label.text = m.action
 	_action_label.add_theme_font_size_override("font_size", 21 if m.action.length() < 6 else 15)
 	_hint.offset_top = -132.0 if _action_on else -184.0 if m.bombers else -28.0
@@ -207,13 +217,22 @@ func show_medals(earned: Array) -> void:
 			if earned[i][level][0]:
 				top = level
 		_picks[i].set_meta("medals", earned[i][top])
-		_picks[i].set_meta("level", Sim.LEVELS[top].name if earned[i][top][0] else "")
+		_picks[i].set_meta("level", Sim.LEVELS[top].name if earned[i][top][0] and not _quiet[i] else "")
+		if _quiet[i]:   # one disc, for having flown it
+			_picks[i].set_meta("medals", [earned[i][0][0]])
 		_picks[i].queue_redraw()
 
 
 ## Where the extra button is, or an empty area when this mission has none.
 func action_area() -> Rect2:
 	return _action.get_global_rect().grow(8.0) if _action.visible else Rect2()
+
+
+## Move the aiming stick's knob.
+func push(way: Vector2) -> void:
+	_push = way
+	_action_label.visible = not _is_stick or way == Vector2.ZERO
+	_action.queue_redraw()
 
 
 func press_action(down: bool) -> void:
@@ -246,6 +265,9 @@ func update_hud(sim: Sim) -> void:
 		_health[i].theme_type_variation = "HealthOn" if i < sim.p.hp else "HealthOff"
 	_freed.text = "%d of %d" % sim.progress()
 	_score.text = commas(sim.score)
+	for i in 3:   # a quiet mission shows only its goal, and nothing once the last flight begins
+		_blocks[i].visible = not sim.mission.quiet or (i == 1 and not sim.still)
+	_action.visible = _action_on and not sim.still
 
 
 func hint(text: String) -> void:
@@ -274,6 +296,8 @@ func fill_won(sim: Sim, best: int, record: bool, last: bool, unlocked: String) -
 	_won_best.text = "Your best so far" if record else "Best " + commas(best)
 	for c in _medals.get_children():
 		c.queue_free()
+	for part: Control in [_won_score, _won_best, _medals]:
+		part.visible = not sim.mission.quiet
 	_medal(_medals, true, "Mission complete on " + sim.level.name)
 	var second := sim.mission.medal(sim)
 	_medal(_medals, second[0], second[1])
@@ -343,6 +367,7 @@ func _hud_block(caption: String) -> VBoxContainer:
 	l.theme_type_variation = "HudCaption"
 	v.add_child(l)
 	_hud.add_child(v)
+	_blocks.append(v)
 	return v
 
 
@@ -384,14 +409,17 @@ func _build_action() -> void:
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	l.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_action.add_child(l)
+	_action.draw.connect(func() -> void:
+		if _is_stick and _push != Vector2.ZERO:
+			_action.draw_circle(_action.size / 2.0 + _push * 26.0, 17.0, Color.WHITE, true, -1, true))
 	_frame.add_child(_action)
 
 
 ## Three small discs at the right of a mission button
 func _draw_medals(b: Button) -> void:
 	var earned: Array = b.get_meta("medals", [false, false, false])
-	for i in 3:
-		var c := Vector2(b.size.x - 70.0 + i * 24.0, b.size.y / 2.0)
+	for i in earned.size():
+		var c := Vector2(b.size.x - 22.0 - (earned.size() - 1 - i) * 24.0, b.size.y / 2.0)
 		if earned[i]:
 			b.draw_circle(c, 8.5, Color.WHITE, true, -1, true)
 			b.draw_circle(c, 5.0, Color("4a90d9"), true, -1, true)
@@ -447,6 +475,7 @@ func _build_brief() -> void:
 	var levels := HBoxContainer.new()
 	levels.add_theme_constant_override("separation", 8)
 	page.add_child(levels)
+	_level_row = levels
 	var one := ButtonGroup.new()
 	for i in Sim.LEVELS.size():
 		var b := _button(levels, Sim.LEVELS[i].name, level_chosen.emit.bind(i), true)

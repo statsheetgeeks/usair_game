@@ -9,6 +9,10 @@ const PROPS := {
 	"player": [[0, -23.5, 14]], "wingman": [[0, -23.5, 14]], "dh4": [[0, -27, 15]], "bomber": [[0, -29, 15]],
 	"p40": [[0, -29, 14]], "p400": [[0, -29, 14]], "b26": [[-20.4, -26, 13], [20.4, -26, 13]],
 	"scout": [[0, -23, 13]], "twoseater": [[0, -26, 13]], "ace": [[0, -33, 19]],
+	"b17": [[-29.7, -26, 12], [-15.4, -26, 12], [15.4, -26, 12], [29.7, -26, 12]],
+	"b29": [[-36, -28, 14], [-18, -28, 14], [18, -28, 14], [36, -28, 14]],
+	"p51": [[0, -30, 14]], "p47": [[0, -32, 16]], "p38": [[-13, -22, 11], [13, -22, 11]],
+	"bf109": [[0, -27, 13]], "fw190": [[0, -27, 13]], "me110": [[-15, -25, 13], [15, -25, 13]],
 	"zero": [[0, -25, 13]], "val": [[0, -28, 14]], "kate": [[0, -32, 14]],
 }
 
@@ -55,6 +59,7 @@ func _draw() -> void:
 	_draw_ground()
 	_draw_strips(now)
 	_draw_ships()
+	_draw_extras()
 	_draw_squads(now)
 	_draw_pockets(now)
 	_draw_guns()
@@ -73,6 +78,8 @@ func _draw() -> void:
 	for d in sim.drops:
 		_put(d.kind, d.x, d.y, sin(d.age * 3.0) * 0.15, 1.1, 1.1)
 	_draw_parcels()
+	_draw_loads()
+	_draw_friends()
 	_draw_bombers()
 	_draw_foes()
 	_draw_wingman(now)
@@ -89,8 +96,13 @@ func _draw() -> void:
 		var y := fmod(sim.scroll * 1.7 + i * 760.0, 1500.0) - 160.0
 		_put("cloud", 60.0 if i else 320.0, y, 0.0, 1.0, 1.0, Color(1, 1, 1, 0.34))
 	_draw_aim()
+	_draw_turrets()
+	_draw_sights()
 	_draw_ammo()
 	_draw_ace_bar()
+	if sim.mission.quiet and sim.won_for > 0.0:   # a quiet mission ends by fading out
+		_plain()
+		draw_rect(Rect2(-10, -10, W + 20.0, sim.height + 20.0), Color(0.03, 0.06, 0.1, minf(1.0, sim.won_for / 2.2)))
 	_draw_sides()
 
 
@@ -206,6 +218,99 @@ func _draw_ships() -> void:
 		_put("carrier", c.x, c.y, turn)
 
 
+## Rivers with their bridges, and the bombing ranges
+func _draw_extras() -> void:
+	for e in sim.extras:
+		if e.kind == "range":
+			_put("range", e.x, e.y)
+		elif e.kind == "river":
+			_plain()
+			var tint := sim.light()
+			draw_rect(Rect2(-6, e.y - 40, W + 12.0, 80), Color("6f7a45") * tint)
+			draw_rect(Rect2(-6, e.y - 33, W + 12.0, 66), Color("4d7486") * tint)
+			draw_rect(Rect2(-6, e.y - 22, W + 12.0, 44), Color("5f8a9b") * tint)
+			var t: Texture2D = art.sprites.bridge
+			draw_set_transform(_origin + Vector2(e.x, e.y), PI / 2.0, Vector2.ONE / Art.SCALE)
+			if e.foe.hp > 0:
+				draw_texture(t, -t.get_size() / 2.0, tint)
+				if e.foe.flash > 0.0:
+					draw_texture(art.flashes.bridge, -t.get_size() / 2.0, Color(1, 1, 1, 0.5))
+			else:   # only the two ends are left standing
+				var size := t.get_size()
+				for side: float in [0.0, 0.7]:
+					var part := Rect2(size.x * side, 0, size.x * 0.3, size.y)
+					draw_texture_rect_region(t, Rect2(part.position - size / 2.0, part.size), part, tint)
+
+
+func _draw_friends() -> void:
+	for e in sim.extras:
+		if e.kind == "friend":
+			var bank := e.way * clampf(e.age - e.leave, 0.0, 1.0)
+			_put(e.pic, e.x, e.y, bank * 0.5, e.size * (1.0 - absf(bank) * 0.25), e.size)
+			_propellers(e.pic, e.x, e.y, bank * 0.5, e.size)
+
+
+## Rockets, falling bombs, and where a bomb will land
+func _draw_loads() -> void:
+	for o in sim.loads:
+		if o.kind == "rocket":
+			_put("rocket", o.x, o.y)
+			continue
+		var k := clampf(o.left / o.full, 0.0, 1.0)
+		if o.kind == "bomb":
+			_put("bomb", o.x, o.y + Sim.BOMB_AHEAD * 0.7 * k * k, 0.0, 0.8 + 0.6 * k, 0.8 + 0.6 * k)
+		else:
+			_shadow("bomb", o.x, o.y, 0.0, 0.5, Color(0, 0, 0, 0.35), k)
+			_put("bomb", o.x, o.y, 0.0, 0.6 + 0.8 * k, 0.6 + 0.8 * k)
+
+
+func _draw_sights() -> void:
+	var p := sim.p
+	if sim.dead_for > 0.0 or sim.won_for > 0.0 or title:
+		return
+	_plain()
+	if sim.mission.ordnance and sim.action and p.hold >= Sim.TAP:
+		var ready := p.bomb_wait <= 0.0
+		var c := Vector2(p.x, p.y - Sim.BOMB_AHEAD)
+		draw_arc(c, 46.0, 0, TAU, 48, Color("9fe07a") if ready else Color(1, 1, 1, 0.4), 3.0, true)
+		_oval(c.x, c.y, 3.5, 3.5, Color("9fe07a") if ready else Color(1, 1, 1, 0.4))
+	if sim.practice and not sim.practice.fed:
+		# The sight allows for height, but the wind is up to the player
+		var c := Vector2(p.x, p.y - sim.ground_speed * sim.practice.fall)
+		var col := Color(1, 1, 1, 0.9)
+		draw_arc(c, 22.0, 0, TAU, 40, col, 2.5, true)
+		for q: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+			draw_line(c + q * 14.0, c + q * 32.0, col, 2.5, true)
+		draw_dashed_line(Vector2(p.x, p.y - 44.0), c + Vector2(0, 32), Color(1, 1, 1, 0.4), 1.5, 6.0)
+		_draw_wind(sim.practice.wind)
+
+
+## An arrow whose length shows how strong the wind is
+func _draw_wind(wind: float) -> void:
+	var y := sim.height - 60.0
+	_text("WIND" if wind != 0.0 else "NO WIND", 70.0, y - 14.0, 15, 1.0)
+	if wind == 0.0:
+		return
+	var way := signf(wind)
+	var half := 12.0 + absf(wind) * 1.1
+	var tip := Vector2(70.0 + way * half, y)
+	draw_line(Vector2(70.0 - way * half, y), tip, Color.WHITE, 5.0, true)
+	draw_line(tip, tip + Vector2(-way * 11.0, -9), Color.WHITE, 5.0, true)
+	draw_line(tip, tip + Vector2(-way * 11.0, 9), Color.WHITE, 5.0, true)
+
+
+## A line of dots shows where the turrets point
+func _draw_turrets() -> void:
+	var p := sim.p
+	if not sim.mission.turrets or title or sim.dead_for > 0.0:
+		return
+	_plain()
+	var way := Vector2.UP.rotated(p.aim)
+	for i in 5:
+		var at := Vector2(p.x, p.y) + way * (62.0 + i * 24.0)
+		_oval(at.x, at.y, 2.6, 2.6, Color(1, 1, 1, 0.75 - i * 0.12))
+
+
 func _white(pic: String, x: float, y: float, left: float) -> void:
 	if left > 0.0:
 		var t: Texture2D = art.flashes[pic]
@@ -250,9 +355,10 @@ func _draw_guns() -> void:
 		if f.type == "destroyer":
 			_put("destroyer", f.x, f.y)
 			_flash(f, 0.0, 1.0, 0.5)
-		elif f.ground and f.type != "balloon":
+		elif f.ground and f.type not in ["balloon", "bridge"]:
 			_put(f.type, f.x, f.y)
-			_put(Enemies.KIND[f.type].gun, f.x, f.y, atan2(sim.p.y - f.y, sim.p.x - f.x) - PI / 2.0)
+			if Enemies.KIND[f.type].has("gun"):
+				_put(Enemies.KIND[f.type].gun, f.x, f.y, atan2(sim.p.y - f.y, sim.p.x - f.x) - PI / 2.0)
 			_flash(f, 0.0, 1.0, 0.6)
 
 
@@ -276,7 +382,7 @@ func _draw_shadows() -> void:
 			_shadow(_skin(f), f.x, f.y, 0.0 if f.ground else f.ang, 0.82, dark)
 	for b in sim.bombers:
 		if not b.gone:
-			_shadow("bomber", b.x, b.y, 0.0, 0.82, dark)
+			_shadow(sim.mission.bomber_pic, b.x, b.y, 0.0, 0.82 * sim.mission.bomber_size, dark)
 	if sim.wingman:
 		_shadow("wingman", sim.wingman.x, sim.wingman.y, 0.0, 0.82, dark)
 	if sim.dead_for == 0.0 or sim.failed != "":
@@ -299,6 +405,13 @@ func _draw_shell(s: Sim.Shell) -> void:
 
 
 func _draw_foes() -> void:
+	_plain()
+	for f in sim.foes:   # where a diving plane is headed
+		var mark: Sim.Ship = sim.dive_mark(f) if f.type == "diver" else null
+		if mark:
+			var glow := 0.45 + 0.35 * sin(f.age * 14.0)
+			draw_dashed_line(Vector2(f.x, f.y), Vector2(mark.x, mark.y), Color(RED, glow), 3.0, 12.0)
+			draw_arc(Vector2(mark.x, mark.y), 34.0, 0, TAU, 40, Color(RED, glow + 0.2), 3.0, true)
 	for f in sim.foes:
 		if f.ground:
 			continue
@@ -316,7 +429,11 @@ func _draw_player() -> void:
 	var k := 1.9 if title else 1.0 - 0.2 * p.low
 	_put(sim.mission.plane, p.x, p.y, p.bank * 0.16, k * (1.0 - absf(p.bank) * 0.22), k)
 	_propellers(sim.mission.plane, p.x, p.y, p.bank * 0.16, k)
-	if p.muzzle > 0.0:
+	if p.muzzle > 0.0 and sim.mission.turrets:
+		_plain()
+		var tip := Vector2(p.x, p.y) + Vector2(0, -28).rotated(p.aim)
+		_oval(tip.x, tip.y, 5, 5, Color("fff3b8"))
+	elif p.muzzle > 0.0:
 		_plain()
 		_oval(p.x - 3.0, p.y - 26.0, 3, 6, Color("fff3b8"))
 		_oval(p.x + 3.0, p.y - 26.0, 3, 6, Color("fff3b8"))
@@ -393,14 +510,19 @@ func _draw_parcels() -> void:
 
 
 func _draw_bombers() -> void:
+	if sim.mission.roam and not title:   # attackers shoot from inside this ring
+		_plain()
+		draw_arc(sim.center, Sim.GUARD_RANGE, 0, TAU, 72, Color(1, 1, 1, 0.45), 2.0, true)
 	for b in sim.bombers:
 		if b.gone:
 			continue
-		_put("bomber", b.x, b.y)
-		_propellers("bomber", b.x, b.y, 0.0)
+		var pic: String = sim.mission.bomber_pic
+		var size: float = sim.mission.bomber_size
+		_put(pic, b.x, b.y, 0.0, size, size)
+		_propellers(pic, b.x, b.y, 0.0, size)
 		if b.flash > 0.0:
-			var t: Texture2D = art.flashes.bomber
-			draw_set_transform(_origin + Vector2(b.x, b.y), 0.0, Vector2.ONE / Art.SCALE)
+			var t: Texture2D = art.flashes[pic]
+			draw_set_transform(_origin + Vector2(b.x, b.y), 0.0, Vector2.ONE * size / Art.SCALE)
 			draw_texture(t, -t.get_size() / 2.0, Color(1, 1, 1, 0.7))
 		if b.hp < Sim.BOMBER_HP:
 			_plain()

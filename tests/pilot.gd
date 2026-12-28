@@ -18,6 +18,84 @@ static func plan(sim: Sim, ticks: int) -> Vector2:
 		to = _torpedo(sim, to)
 	if m.careful:
 		to = _marines(sim, to)
+	if m.turrets:
+		to = _turrets(sim, to)
+	if m.roam:
+		to = _escort(sim, to)
+	if m.ordnance:
+		to = _ordnance(sim, to)
+	if m.goal == "ships" and m.ammo == 0:
+		to = _divers(sim, to)
+	if m.bombsight:
+		to = _bombsight(sim, to)
+	return to
+
+
+## Point the guns at the enemy nearest a bomber, leading it a little.
+static func _turrets(sim: Sim, _to: Vector2) -> Vector2:
+	var here := Vector2(sim.p.x, sim.p.y)
+	var way := Vector2.ZERO
+	for f in sim.foes:
+		var d := Vector2(f.x, f.y) - here
+		if f.y > -10.0 and (way == Vector2.ZERO or d.length() < way.length()):
+			way = d
+	sim.aim(way)
+	return Vector2(180.0, sim.height * 0.66)
+
+
+## Get below the attacker nearest the bombers.
+static func _escort(sim: Sim, to: Vector2) -> Vector2:
+	var best := INF
+	for f in sim.foes:
+		var d := Vector2(f.x, f.y).distance_to(sim.center) + (0.0 if f.move == "hunt" else 200.0)
+		if f.y > -30.0 and d < best:
+			best = d
+			to = Vector2(f.x, clampf(f.y + 150.0, 200.0, sim.height - 40.0))
+	return to
+
+
+## Rockets for strongpoints, bombs for bridges.
+static func _ordnance(sim: Sim, to: Vector2) -> Vector2:
+	var goal: Sim.Foe = null
+	for f in sim.foes:
+		if f.type in ["bunker", "bridge"] and f.y > -20.0 and f.y < sim.height - 200.0 and (goal == null or f.y > goal.y):
+			goal = f
+	if goal == null:
+		if sim.action:
+			sim.press(false)
+		return to
+	to = Vector2(goal.x, clampf(goal.y + Sim.BOMB_AHEAD + 30.0, sim.height * 0.35, sim.height - 60.0))
+	var lined_up := absf(sim.p.x - goal.x) < 14.0
+	if goal.type == "bunker" and lined_up and sim.p.rocket_wait <= 0.0 and not sim.action:
+		sim.press(true)
+		sim.press(false)
+	elif goal.type == "bridge" and sim.p.bomb_wait <= 0.0:
+		if not sim.action:
+			sim.press(true)
+		elif sim.p.hold > 0.4 and lined_up and absf(sim.p.y - Sim.BOMB_AHEAD - goal.y - 33.0) < 30.0:
+			sim.press(false)
+	return to
+
+
+## Meet the diving plane closest to its ship.
+static func _divers(sim: Sim, to: Vector2) -> Vector2:
+	var best: Sim.Foe = null
+	for f in sim.foes:
+		if f.type == "diver" and (best == null or f.y > best.y):
+			best = f
+	if best:
+		to = Vector2(best.x, clampf(best.y + 130.0, 160.0, sim.height - 60.0))
+	return to
+
+
+static func _bombsight(sim: Sim, to: Vector2) -> Vector2:
+	var e := sim.practice
+	if e == null or e.fed:
+		return to
+	to = Vector2(e.x - e.wind * e.fall, sim.height * 0.8)
+	if absf(sim.p.x - to.x) < 4.0 and absf(sim.p.y - sim.ground_speed * e.fall - e.y) < 6.0:
+		sim.press(true)
+		sim.press(false)
 	return to
 
 

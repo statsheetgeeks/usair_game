@@ -2,7 +2,7 @@
 
 A vertical scrolling plane shooter for phones, made with [Godot](https://godotengine.org) 4.8. Android comes first and iPhone later.
 
-Chapters 1 and 2 are playable from start to finish.
+Chapters 1 to 3 are playable from start to finish.
 
 **Chapter 1: World War I, 1918**
 
@@ -21,9 +21,19 @@ Chapters 1 and 2 are playable from start to finish.
 | 2. Midway | Hold **TORPEDO** and keep still until the lines meet, then let go |
 | 3. Guadalcanal | Hold **FIRE** to shoot, and never with Marines in the way |
 
+**Chapter 3: World War II, 1943 to 1945**
+
+| Mission | What's new |
+| --- | --- |
+| 1. Black Thursday | Push the **AIM** stick to point your turrets in any direction |
+| 2. Escort to Berlin | The bombers move. Stop attackers before they get inside the white ring |
+| 3. Normandy | Tap for rockets, hold and let go for a bomb. Bullets bounce off strongpoints and bridges |
+| 4. Leyte | Shoot down diving planes before they reach the ships |
+| 5. Enola Gay | Practice drops with wind and height, then a last flight with no enemies, score or medals. It ends before the release |
+
 Every mission is open from the start while the game is being tested. A Mission Objective page comes before each one, with the story, what to do, how to fly it, and whether your bullets can hurt your own side.
 
-**Difficulty** is picked on that page. Finishing a mission on one level unlocks the next level for that mission.
+**Difficulty** is picked on that page. Finishing a mission on one level unlocks the next level for that mission. Enola Gay has no difficulty levels.
 
 | | Easy | Medium | Hard |
 | --- | --- | --- | --- |
@@ -41,7 +51,7 @@ After being shot down, you restart at the last checkpoint with full health on ev
 3. In Godot's Project Manager, click **Import**, choose the `project.godot` file in the unzipped folder, and open it. The first time takes a minute while Godot prepares the pictures and sounds.
 4. Press **F5** (**Cmd+B** on a Mac), or the play button at the top right.
 
-Drag with the mouse to fly, or use the arrow keys. **P** pauses. **Space** is the extra button: it works the red button in missions that have one, and sends your wingman in Meuse-Argonne.
+Drag with the mouse to fly, or use the arrow keys. **P** pauses. **Space** is the extra button: it works the red button in missions that have one, sends your wingman in Meuse-Argonne, and aims at the nearest enemy in Black Thursday.
 
 ## Put it on an Android phone from Godot
 
