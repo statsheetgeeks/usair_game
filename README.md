@@ -2,7 +2,7 @@
 
 A vertical scrolling plane shooter for phones, made with [Godot](https://godotengine.org) 4.8. Android comes first and iPhone later.
 
-Chapters 1 to 6 and one bonus mission are playable from start to finish.
+Chapters 1 to 7 and one bonus mission are playable from start to finish.
 
 **Chapter 1: World War I, 1918**
 
@@ -62,6 +62,18 @@ The chapter ends with a page about Hiroshima and Nagasaki. There is nothing to p
 | 2. Rescue Cover | Stay behind a MiG until your missile locks on, and keep MiGs away from a hovering helicopter |
 | 3. Landing Zones | Press **BOMB** to clear trees with one large bomb, then lead the helicopters in |
 | 4. Linebacker II | Hold **CHAFF** to lay a trail that hides the B-52s behind you |
+
+**Chapter 7: Panama, the Gulf and the Balkans, 1989 to 1999**
+
+| Mission | What's new |
+| --- | --- |
+| 1. Panama | Circle an airfield with guns that fire out of your left side, and press **HOWITZER** for strongpoints |
+| 2. Opening Night | Radar can hardly see you, until a bomb leaves your doors open for a few seconds |
+| 3. Air Battle | Stay behind a contact until you know whose plane it is, then press **MISSILE** |
+| 4. Scud Hunt | Sweep the dark with a night camera and bomb launchers before they fire |
+| 5. Ground Offensive | Your tanks keep moving. Go first for the enemy that fires soonest, and press **MAVERICK** for a second one |
+| 6. Deliberate Force | Bomb command posts without damaging the homes beside them |
+| 7. Allied Force | Hold steady behind a tanker to refuel, then hit several targets in one pass |
 
 Every mission is open from the start while the game is being tested. A Mission Objective page comes before each one, with the story, what to do, how to fly it, and whether your bullets can hurt your own side.
 

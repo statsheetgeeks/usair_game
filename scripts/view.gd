@@ -13,6 +13,7 @@ const PROPS := {
 	"p51": [[0, -30, 14]], "p47": [[0, -32, 16]], "p38": [[-13, -22, 11], [13, -22, 11]],
 	"bf109": [[0, -27, 13]], "fw190": [[0, -27, 13]], "me110": [[-15, -25, 13], [15, -25, 13]],
 	"c54": [[-32.5, -23.5, 12], [-16.8, -23.5, 12], [16.8, -23.5, 12], [32.5, -23.5, 12]], "c119": [[-18.2, -22, 14], [18.2, -22, 14]],
+	"c130": [[-33.6, -24.5, 12], [-17.4, -24.5, 12], [17.4, -24.5, 12], [33.6, -24.5, 12]], "ac130": [[-33.6, -24.5, 12], [-17.4, -24.5, 12], [17.4, -24.5, 12], [33.6, -24.5, 12]],
 	"t6": [[0, -26, 13]], "yak": [[0, -26, 12]],
 	"zero": [[0, -25, 13]], "val": [[0, -28, 14]], "kate": [[0, -32, 14]],
 }
@@ -59,13 +60,17 @@ func _draw() -> void:
 	_plain()
 	_draw_ground()
 	_draw_corridor()
+	if sim.mission.orbit:
+		_put("airfield", sim.field().x, sim.field().y)
 	_draw_strips(now)
 	_draw_ships()
 	_draw_extras()
 	_draw_squads(now)
 	_draw_pockets(now)
 	_draw_danger()
+	_draw_homes()
 	_draw_beams()
+	_draw_timers(now)
 	_draw_baits()
 	_draw_guns()
 	_draw_alerts(now)
@@ -85,6 +90,7 @@ func _draw() -> void:
 	_draw_parcels()
 	_draw_bombs()
 	_draw_friends()
+	_draw_troopers(now)
 	_draw_helos(now)
 	_draw_bombers()
 	_draw_chaff()
@@ -92,6 +98,7 @@ func _draw() -> void:
 	_draw_wingman(now)
 	_draw_fog(now)
 	_draw_tails(now)
+	_draw_night()
 	_draw_seekers()
 	_plain()
 	for b in sim.shots:
@@ -108,6 +115,7 @@ func _draw() -> void:
 	_draw_aim()
 	_draw_turrets()
 	_draw_sights()
+	_draw_tanker()
 	_draw_cargo_mark()
 	_draw_frame()
 	_draw_radar_bar()
@@ -150,7 +158,7 @@ func _flash(f: Sim.Foe, ang: float, sx: float, strength: float) -> void:
 
 ## The picture for an enemy, which depends on the mission's era
 func _skin(f: Sim.Foe) -> String:
-	return sim.mission.skins.get(f.type, f.type)
+	return "tornado" if f.friend else sim.mission.skins.get(f.type, f.type)
 
 
 ## A filled oval. Uses a picture so that dozens of them stay cheap on a phone.
@@ -209,6 +217,80 @@ func _draw_corridor() -> void:
 			if posmod(roundi((sim.scroll - y) / step), 2) == 0:
 				draw_line(Vector2(a + side * half, y), Vector2(b + side * half, y + step), RED if out else Color(1, 1, 1, 0.8), 3.0, true)
 		y += step
+
+
+func _draw_homes() -> void:
+	for e in sim.extras:
+		if e.kind == "homes":
+			_put("homes", e.x, e.y)
+			_plain()
+			draw_arc(Vector2(e.x, e.y), 45.0, 0, TAU, 48, Color("5aa9ff"), 2.5, true)
+
+
+## The time left before a launcher or an enemy tank fires
+func _draw_timers(now: float) -> void:
+	if title:
+		return
+	_plain()
+	for f in sim.foes:
+		if f.type in ["scud", "t72", "spg"] and f.y > 0.0:
+			var k := clampf(f.left / f.full, 0.0, 1.0)
+			var col := RED if k < 0.3 else Color("ffd257") if k < 0.6 else Color("9fe07a")
+			draw_arc(Vector2(f.x, f.y), 44.0, 0, TAU, 48, Color(0.05, 0.1, 0.15, 0.35), 6.0, true)
+			draw_arc(Vector2(f.x, f.y), 44.0, -PI / 2.0, -PI / 2.0 + TAU * k, 48, col, 6.0 if k < 0.3 and fmod(now * 4.0, 1.0) < 0.5 else 4.0, true)
+
+
+## A plane that nobody has identified yet
+func _draw_contact(f: Sim.Foe) -> void:
+	_plain()
+	var c := Vector2(f.x, f.y)
+	draw_colored_polygon(PackedVector2Array([c + Vector2(0, -20), c + Vector2(20, 0), c + Vector2(0, 20), c + Vector2(-20, 0)]), Color(0.08, 0.16, 0.24, 0.85))
+	draw_polyline(PackedVector2Array([c + Vector2(0, -20), c + Vector2(20, 0), c + Vector2(0, 20), c + Vector2(-20, 0), c + Vector2(0, -20)]), Color.WHITE, 2.5, true)
+	_text("?", f.x, f.y + 7.0, 20, 1.0)
+	if f.known > 0.0:
+		draw_arc(c, 27.0, -PI / 2.0, -PI / 2.0 + TAU * f.known, 40, Color("ffd257"), 4.0, true)
+
+
+func _draw_troopers(now: float) -> void:
+	for e in sim.extras:
+		if e.kind == "jump":
+			_shadow("c130", e.x, e.y, 0.0, 0.82, Color(0.063, 0.094, 0.059, 0.3))
+			_put("c130", e.x, e.y)
+			_propellers("c130", e.x, e.y, 0.0)
+		elif e.kind == "trooper":
+			var k := 1.0 - 0.13 * e.age
+			_put("chute", e.x, e.y, sin(now * 2.0 + e.x) * 0.1, k, k, Color(1, 1, 1, minf(1.0, 5.0 - e.age)))
+
+
+## The box to hold behind the tanker, with a ring that fills like the tank
+func _draw_tanker() -> void:
+	for e in sim.extras:
+		if e.kind != "tanker":
+			continue
+		_shadow("kc135", e.x, e.y, 0.0, 0.82, Color(0.063, 0.094, 0.059, 0.25), 1.6)
+		_put("kc135", e.x, e.y)
+		if e.film < 1.0 and not title:
+			_plain()
+			var c := Vector2(e.x, e.y + Sim.TANKER_BACK)
+			var near := c.distance_to(Vector2(sim.p.x, sim.p.y)) < 26.0
+			draw_arc(c, 60.0, 0, TAU, 56, Color(1, 1, 1, 0.45), 2.0, true)
+			draw_arc(c, 60.0, -PI / 2.0, -PI / 2.0 + TAU * e.film, 56, Color("9fe07a"), 6.0, true)
+			for side: float in [-1.0, 1.0]:
+				draw_line(c + Vector2(side * 26.0, -14), c + Vector2(side * 26.0, 14), Color("9fe07a") if near else Color.WHITE, 3.0)
+
+
+## The dark desert, with a clear circle where the night camera looks
+func _draw_night() -> void:
+	if not sim.mission.night_view or title:
+		return
+	_plain()
+	var c := sim.bomb_mark()
+	var r := 86.0
+	draw_circle(c, r, Color(0.35, 1.0, 0.5, 0.1))
+	draw_arc(c, r + 700.0, 0, TAU, 96, Color(0.01, 0.03, 0.07, 0.93), 1400.0)
+	draw_arc(c, r, 0, TAU, 72, Color("9fe07a"), 2.0, true)
+	for s in sim.shells:
+		_draw_shell(s)
 
 
 ## Fog hides what is under it. Planes keep their lights on, and it thins out around you.
@@ -333,14 +415,14 @@ func _draw_sights() -> void:
 	if not sim.mission.bombs or sim.dead_for > 0.0 or sim.won_for > 0.0 or title:
 		return
 	_plain()
-	var c := Vector2(p.x, p.y - Sim.BOMB_AHEAD)
+	var c := sim.bomb_mark()
 	var green := Color("9fe07a")
 	if p.bomb_wait <= 0.0:
 		draw_arc(c, Sim.BOMB_REACH, 0, TAU, 48, green, 3.0, true)
 		_oval(c.x, c.y, 3.5, 3.5, green)
 	else:
 		draw_arc(c, Sim.BOMB_REACH, 0, TAU, 48, Color(1, 1, 1, 0.35), 2.0, true)
-		draw_arc(c, Sim.BOMB_REACH, -PI / 2.0, -PI / 2.0 + TAU * (1.0 - p.bomb_wait / Sim.BOMB_WAIT), 48, Color(1, 1, 1, 0.8), 3.0, true)
+		draw_arc(c, Sim.BOMB_REACH, -PI / 2.0, -PI / 2.0 + TAU * (1.0 - p.bomb_wait / sim.mission.bomb_wait), 48, Color(1, 1, 1, 0.8), 3.0, true)
 
 
 ## A line of dots shows where the turrets point
@@ -507,11 +589,11 @@ func _draw_fuel() -> void:
 	if sim.mission.fuel == 0.0 or title:
 		return
 	_plain()
-	var y := sim.height - 52.0
+	var y := sim.height - (92.0 if sim.mission.radar else 52.0)
 	_text("FUEL", 40.0, y - 6.0, 15, 1.0)
 	draw_style_box(_bar_back, Rect2(16, y, 124, 14))
 	# The white mark is what the rest of the flight needs
-	var need := maxf(0.0, (sim.mission.waves[-1].t - sim.time) / sim.mission.fuel)
+	var need := minf(1.0, sim.fuel_need())
 	draw_style_box(_bar if sim.p.fuel < need + 0.04 else _bar_ammo, Rect2(18, y + 2, maxf(6.0, 120.0 * sim.p.fuel), 10))
 	draw_rect(Rect2(17.0 + 120.0 * need, y - 3.0, 3.0, 20.0), Color.WHITE)
 
@@ -569,7 +651,7 @@ func _draw_alerts(now: float) -> void:
 func _draw_shadows() -> void:
 	var dark := Color(0.063, 0.094, 0.059, 0.3)
 	for f in sim.foes:
-		if f.type != "storm" and (not f.ground or f.type == "balloon"):
+		if f.type != "storm" and not (sim.mission.identify and f.known < 1.0) and (not f.ground or f.type == "balloon"):
 			_shadow(_skin(f), f.x, f.y, 0.0 if f.ground else f.ang, 0.82, dark)
 	for b in sim.bombers:
 		if not b.gone:
@@ -577,7 +659,7 @@ func _draw_shadows() -> void:
 	if sim.wingman:
 		_shadow("wingman", sim.wingman.x, sim.wingman.y, 0.0, 0.82, dark)
 	if sim.dead_for == 0.0 or sim.failed != "":
-		_shadow(sim.mission.plane, sim.p.x, sim.p.y, 0.0, 0.82 * (1.0 - absf(sim.p.bank) * 0.25), dark, sim.mission.altitude * (1.0 - 0.75 * sim.p.low))
+		_shadow(sim.mission.plane, sim.p.x, sim.p.y, sim.p.turn, 0.82 * (1.0 - absf(sim.p.bank) * 0.25), dark, sim.mission.altitude * (1.0 - 0.75 * sim.p.low))
 
 
 func _shadow(pic: String, x: float, y: float, ang: float, sx: float, col: Color, height := 1.0) -> void:
@@ -612,6 +694,9 @@ func _draw_foes() -> void:
 	for f in sim.foes:
 		if f.ground:
 			continue
+		if sim.mission.identify and f.known < 1.0 and not title:
+			_draw_contact(f)
+			continue
 		if f.type == "storm":
 			_put("storm", f.x, f.y)
 			continue
@@ -619,6 +704,9 @@ func _draw_foes() -> void:
 		_put(_skin(f), f.x, f.y, f.ang, roll)
 		_propellers(_skin(f), f.x, f.y, f.ang)
 		_flash(f, f.ang, roll, 0.7)
+		if sim.mission.identify:
+			_plain()
+			draw_arc(Vector2(f.x, f.y), 33.0, 0, TAU, 40, Color("5aa9ff") if f.friend else RED, 3.0, true)
 
 
 func _draw_player() -> void:
@@ -632,9 +720,12 @@ func _draw_player() -> void:
 		for side: float in [-1.0, 1.0]:
 			draw_line(Vector2(side * 4, 12), Vector2(side * 15, 17), Color("1d1a16"), 6.0, true)
 			draw_line(Vector2(side * 4, 12), Vector2(side * 14, 16.5), Color("c4342a"), 3.0, true)
-	_put(sim.mission.plane, p.x, p.y, p.bank * 0.16, k * (1.0 - absf(p.bank) * 0.22), k)
-	_propellers(sim.mission.plane, p.x, p.y, p.bank * 0.16, k)
-	if p.muzzle > 0.0 and sim.mission.turrets:
+	if p.open > 0.0 and not title:   # the bomb doors are open, and radar can see it
+		_plain()
+		draw_arc(Vector2(p.x, p.y), 50.0, -PI / 2.0, -PI / 2.0 + TAU * p.open / Sim.BAY_TIME, 48, RED, 4.0, true)
+	_put(sim.mission.plane, p.x, p.y, p.bank * 0.16 + p.turn, k * (1.0 - absf(p.bank) * 0.22), k)
+	_propellers(sim.mission.plane, p.x, p.y, p.bank * 0.16 + p.turn, k)
+	if p.muzzle > 0.0 and (sim.mission.turrets or sim.mission.orbit):
 		_plain()
 		var tip := Vector2(p.x, p.y) + Vector2(0, -28).rotated(p.aim)
 		_oval(tip.x, tip.y, 5, 5, Color("fff3b8"))

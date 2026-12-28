@@ -102,6 +102,11 @@ func _fly(path: String, level: Dictionary) -> void:
 			sim._step_shots(TICK)
 			_expect(f.hp == full and b.gone, "bullets bounce off a " + type)
 			sim._place(f.x, f.y + Sim.BOMB_AHEAD)
+			if m.orbit:
+				sim._place(sim.field().x, 640.0)
+				sim._circle(5.0)
+				f.x = sim.bomb_mark().x
+				f.y = sim.bomb_mark().y
 			sim.press(true)
 			sim.press(false)
 			for i in 45:
@@ -129,7 +134,17 @@ func _fly(path: String, level: Dictionary) -> void:
 		_check_frame(sim)
 	if m.throttle:
 		_check_throttle(sim)
-	if m.missiles:
+	if m.stealth:
+		_check_doors(sim)
+	if m.identify:
+		_check_friends(sim)
+	if m.goal == "scuds":
+		_check_scuds(sim)
+	if m.count("homes") > 0:
+		_check_homes(sim)
+	if m.count("tanker") > 0:
+		_check_tanker(sim)
+	if m.missiles in ["shrike", "sparrow"]:
 		_check_missiles(sim)
 	if m.hoist:
 		_check_hoist(sim)
@@ -213,6 +228,76 @@ func _check_missiles(sim: Sim) -> void:
 				sim._place(minf(330.0, sim.p.x + 4.0), 600.0)
 			sim._step_seekers(TICK)
 		_expect((sim.p.hp < Sim.HEALTH) != dodge, "a guided missile %s" % ("can be dodged" if dodge else "hits a plane that flies straight on"))
+	sim.start_over()
+
+
+## Radar sees a stealth plane beside its beam only while the bomb doors are open.
+func _check_doors(sim: Sim) -> void:
+	sim.reset()
+	sim._place(180.0, 500.0)
+	sim._make({"type": "radar", "x": 180.0}, 0)
+	sim.foes[0].y = 420.0
+	sim.foes[0].look = -PI / 2.0
+	_expect(not sim.lit(sim.foes[0], sim.p.x, sim.p.y), "closed doors keep the plane hidden")
+	sim.press(true)
+	sim.press(false)
+	_expect(sim.lit(sim.foes[0], sim.p.x, sim.p.y), "dropping a bomb gives it away")
+	sim.start_over()
+
+
+func _check_friends(sim: Sim) -> void:
+	sim.reset()
+	for i in Sim.FRIENDS_LOST:
+		_expect(sim.failed == "", "the mission goes on after %d friends are hit" % i)
+		sim._make({"type": "scout", "x": 180.0, "friend": true}, 0)
+		var f: Sim.Foe = sim.foes[-1]
+		f.y = 200.0
+		sim._attack(f)
+		sim._kill(f)
+	_expect(sim.fire.is_empty(), "friends never shoot")
+	_expect(sim.failed != "", "shooting down %d friends fails the mission" % Sim.FRIENDS_LOST)
+	sim.start_over()
+
+
+func _check_scuds(sim: Sim) -> void:
+	sim.reset()
+	for i in Sim.LOST_LIMIT:
+		sim._make({"type": "scud", "x": 180.0, "secs": 1.0}, 0)
+		var f: Sim.Foe = sim.foes[-1]
+		f.y = 100.0
+		for n in 90:
+			if not f.gone:
+				sim._ready_scud(f, TICK)
+	_expect(sim.failed != "", "%d launches fail the mission" % Sim.LOST_LIMIT)
+	sim.start_over()
+
+
+func _check_homes(sim: Sim) -> void:
+	for off: float in [30.0, 80.0]:
+		sim.reset()
+		sim._make({"type": "homes", "x": 180.0}, 0)
+		sim.extras[0].y = 300.0
+		sim._place(180.0 + off, 300.0 + Sim.BOMB_AHEAD)
+		sim.press(true)
+		sim.press(false)
+		for i in 45:
+			sim._step_bombs(TICK)
+		_expect(sim.friendly == (1 if off < Sim.HOME_REACH else 0), "a bomb %d from the homes damages them %d times" % [off, sim.friendly])
+	sim.start_over()
+
+
+func _check_tanker(sim: Sim) -> void:
+	sim.reset()
+	sim.p.fuel = 0.3
+	sim._make({"type": "tanker"}, 0)
+	for i in 60 * 12:
+		if sim.tanker:
+			sim._place(sim.tanker.x, sim.tanker.y + Sim.TANKER_BACK)
+		sim._step_extras(TICK)
+	_expect(sim.p.fuel == 1.0 and sim.tanker == null, "holding behind the tanker fills the tank")
+	for cp in sim.mission.checkpoints.size():
+		sim.reset(cp, {"fuel": 0.01} if cp else {})
+		_expect(sim.p.fuel > sim.fuel_need(), "checkpoint %d leaves enough fuel" % cp)
 	sim.start_over()
 
 
@@ -418,7 +503,7 @@ func _check_levels() -> void:
 			var usual := 0
 			var added := 0
 			for i in s.mission.waves.size():
-				if Sim.MORE.any(func(types: Array) -> bool: return s.mission.waves[i].type in types):
+				if Sim.MORE.any(func(types: Array) -> bool: return s.mission.waves[i].type in types) and not s.mission.waves[i].get("friend", false):
 					usual += s.mission.waves[i].get("n", 1)
 					added += s.extra[i]
 			_expect(absf(added - usual * level.more) <= 2.0, "%s: %d enemies and %d more" % [file, usual, added])
@@ -453,7 +538,7 @@ func _pilot(sim: Sim, ticks: int) -> void:
 func _check_markings() -> void:
 	print("markings")
 	for folder in DirAccess.get_directories_at("res://art/markings"):
-		for plane: String in ["player", "wingman", "dh4", "bomber", "p40", "p400", "b26", "b17", "p51", "p47", "p38", "bf109", "fw190", "me110", "zero", "val", "kate", "c54", "c119", "t6", "yak", "f86", "mig15", "f84", "u2", "rf101", "f104", "sr71", "f105", "f4", "mig21", "c130", "b52", "scout", "twoseater", "ace", "balloon"]:
+		for plane: String in ["player", "wingman", "dh4", "bomber", "p40", "p400", "b26", "b17", "p51", "p47", "p38", "bf109", "fw190", "me110", "zero", "val", "kate", "c54", "c119", "t6", "yak", "f86", "mig15", "f84", "u2", "rf101", "f104", "sr71", "f105", "f4", "mig21", "c130", "b52", "ac130", "f15", "f15e", "tornado", "mig29", "a10", "f16", "kc135", "scout", "twoseater", "ace", "balloon"]:
 			var mark := "res://art/markings/%s/%s.png" % [folder, plane]
 			var fits: bool = ResourceLoader.exists(mark) and load(mark).get_size() == load("res://art/sprites/%s.png" % plane).get_size()
 			_expect(fits, "%s markings fit the %s" % [folder, plane])
