@@ -63,13 +63,20 @@ const CARGO := {
 
 ## The difficulty levels. Easy is the game as it was first balanced.
 ##   pace   how often enemies shoot      tough     how many hits enemies take
+##   more   the part of the enemies added to each mission
 ##   drops  chance that a beaten enemy leaves a crate or repair
 ##   repair passing a checkpoint repairs the plane
 const LEVELS: Array[Dictionary] = [
-	{"name": "Easy", "pace": 1.0, "tough": 1.0, "drops": 1.0, "repair": true},
-	{"name": "Medium", "pace": 1.15, "tough": 1.15, "drops": 0.5, "repair": false},
-	{"name": "Hard", "pace": 1.3, "tough": 1.3, "drops": 0.25, "repair": false},
+	{"name": "Easy", "pace": 1.0, "tough": 1.0, "more": 0.0, "drops": 1.0, "repair": true},
+	{"name": "Medium", "pace": 1.15, "tough": 1.15, "more": 0.15, "drops": 0.5, "repair": false},
+	{"name": "Hard", "pace": 1.3, "tough": 1.3, "more": 0.3, "drops": 0.25, "repair": false},
 ]
+
+## The enemies that Medium and Hard send more of. Each row is counted together, so that small numbers add
+## up over a mission. Targets with a fixed count, such as tanks and missile sites, aren't here.
+## Two-seaters, and planes that go straight for the bombers or the helicopter, count too. But they are so
+## dangerous that their share joins the next ordinary wave instead.
+const MORE := [["scout", "val", "diver", "twoseater", "transport"], ["mig"], ["nest", "flak"], ["destroyer"], ["burst", "sam"], ["radar"], ["storm"]]
 
 ## Feel settings. The sliders on the pause screen change these while you play.
 const DEFAULTS := {"handling": 1.25, "fire": 9.0, "shots": 1.0, "tough": 1.0}
@@ -300,7 +307,11 @@ class Fx:
 
 var mission: Mission
 var tune := DEFAULTS.duplicate()
-var level := LEVELS[0]  ## the difficulty being flown
+var level := LEVELS[0]:  ## the difficulty being flown
+	set(to):
+		level = to
+		_reinforce()
+var extra: Array[int] = []  ## for each wave, how many enemies this difficulty adds
 var height := 640.0
 var calm := false       ## true when the phone asks for less motion: no shaking or freezing
 var steer := Vector2.ZERO
@@ -378,7 +389,24 @@ var dead_for := 0.0     ## seconds since the player was shot down, 0 while flyin
 
 func _init(m: Mission) -> void:
 	mission = m
+	_reinforce()
 	reset()
+
+
+## Work out which waves get another enemy. The extra ones are spread evenly over the mission.
+func _reinforce() -> void:
+	extra.clear()
+	var sent := {}
+	var added := {}
+	for w in mission.waves:
+		var row := MORE.find_custom(func(types: Array) -> bool: return w.type in types)
+		if row < 0 or w.get("gate", false) or w.get("guarded", false):
+			extra.append(0)
+			continue
+		sent[row] = sent.get(row, 0) + w.get("n", 1)
+		var due := 0 if w.type == "twoseater" or w.get("move", "") in ["raid", "tail", "hunt"] else roundi(sent[row] * level.more) - int(added.get(row, 0))
+		added[row] = added.get(row, 0) + due
+		extra.append(due)
 
 
 ## Start from the beginning, forgetting earlier attempts.
@@ -570,8 +598,17 @@ func progress() -> Array[int]:
 		"tests":
 			return [tests, mission.count("test")]
 		"migs":
-			return [downed, mission.total("mig")]
+			return [downed, total("mig")]
 	return [freed, mission.count("nest")]
+
+
+## How many enemies of one kind this difficulty sends
+func total(type: String) -> int:
+	var n := mission.total(type)
+	for i in extra.size():
+		if mission.waves[i].type == type:
+			n += extra[i]
+	return n
 
 
 # ---- One tick of the game (1/60 second)
@@ -593,6 +630,11 @@ func step(dt: float) -> void:
 	_checkpoints()
 	while next_wave < mission.waves.size() and mission.waves[next_wave].t <= time:
 		var w := mission.waves[next_wave]
+		if extra[next_wave] > 0:
+			w = w.duplicate()
+			w.base = w.get("n", 1)
+			w.n = w.base + extra[next_wave]
+			w.gap = maxf(w.get("gap", 0.0), 0.0 if w.get("move", "") in ["vee", "raid", "tail"] else 0.6)
 		next_wave += 1
 		if w.type == "end":
 			won_for = 0.01
@@ -1102,6 +1144,7 @@ func _hoist(to: Vector2, dt: float) -> Vector2:
 		if crew.film >= 1.0:
 			crew.fed = true
 			supplied += 1
+			bombers[0].hp = mini(BOMBER_HP, bombers[0].hp + 4)   # a moment to patch the helicopter up
 			score += 1500
 			sound.emit("good")
 			_say(crew.x, crew.y - 50.0, "Crew aboard +1500", -14, 1.6, true)
@@ -1191,6 +1234,7 @@ func _launch_at_you(f: Foe) -> void:
 	m.x = f.x
 	m.y = f.y
 	m.ang = atan2(p.x - f.x, f.y - p.y)
+	m.turn *= 1.0 + level.more * 0.5
 	m.speed *= mission.bullet_speed * (1.0 - 0.1 * mini(2, tries)) * tune.shots
 	seekers.append(m)
 	sound.emit("warn")
@@ -1237,6 +1281,12 @@ func _bait(f: Foe, dt: float) -> void:
 		var gap: float = 1.9 / level.pace   # a missile every couple of seconds, so finish it quickly
 		if f.left > 0.0 and dead_for == 0.0 and floori((RADAR_ON - f.left - 0.5) / gap) > floori((RADAR_ON - before - 0.5) / gap):
 			_launch_at_you(f)
+			owed.seeker = owed.get("seeker", 0.5) + level.more   # some fire a second one right behind it
+			if owed.seeker >= 1.0:
+				owed.seeker -= 1.0
+				_launch_at_you(f)
+				seekers[-1].y -= 46.0
+				seekers[-1].left += 0.3
 		if f.left <= 0.0:
 			f.heat = 0.0
 	else:
@@ -1627,6 +1677,10 @@ func _tidy() -> void:
 # ---- Enemies
 
 func _make(w: Dictionary, i: int) -> void:
+	if w.has("base") and i >= w.base and w.has("x") and not w.has("move") and w.type != "storm":   # an added one that would sit on top of another
+		w = w.duplicate()
+		w.x = W - w.x if absf(W - w.x * 2.0) > 90.0 else w.x + (110.0 if w.x < W / 2 else -110.0)
+		w.squad = false
 	if w.get("gate", false):
 		gate = w.duplicate()
 	if w.type == "test":
@@ -1747,9 +1801,9 @@ func _make(w: Dictionary, i: int) -> void:
 	f.cool = 1.2 + i * 0.25
 	f.x = w.get("x", 0.0)
 	if f.move == "vee":
-		var o := i - 2
+		var o := i - 2 if i < 5 else 0
 		f.x += o * 50.0
-		f.y -= absi(o) * 34.0
+		f.y -= absi(o) * 34.0 if i < 5 else (i - 4) * 62.0
 	elif f.move == "dive":
 		f.x = 60.0 + (i * 137) % 240
 	elif f.move == "raid":

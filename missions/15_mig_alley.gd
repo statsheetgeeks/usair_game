@@ -75,4 +75,4 @@ func _init() -> void:
 
 
 func medal(sim: Sim) -> Array:
-	return [sim.downed >= 8, "Shoot down 8 of %d MiGs (you got %d)" % [total("mig"), sim.downed]]
+	return [sim.downed >= 8, "Shoot down 8 of %d MiGs (you got %d)" % [sim.total("mig"), sim.downed]]

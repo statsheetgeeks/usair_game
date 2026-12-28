@@ -69,6 +69,7 @@ Every mission is open from the start while the game is being tested. A Mission O
 
 | | Easy | Medium | Hard |
 | --- | --- | --- | --- |
+| Number of enemies | normal | +15% | +30% |
 | Enemy rate of fire | normal | +15% | +30% |
 | Enemy hit points | normal | +15% | +30% |
 | Crates and repairs dropped | always | 50% | 25% |

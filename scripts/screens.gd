@@ -19,8 +19,8 @@ const RED := Color("c8322b")
 const PALE := Color("d5e6f0")
 const LEVEL_NOTES := [
 	"Checkpoints repair your plane, and the bigger enemies always drop a crate or repair.",
-	"Enemies fire 15% faster and are 15% tougher. Half the usual crates and repairs, and none at checkpoints.",
-	"Enemies fire 30% faster and are 30% tougher. A quarter of the usual crates and repairs, and none at checkpoints.",
+	"15% more enemies, which fire 15% faster and are 15% tougher. Half the usual crates and repairs, and none at checkpoints.",
+	"30% more enemies, which fire 30% faster and are 30% tougher. A quarter of the usual crates and repairs, and none at checkpoints.",
 ]
 ## The page that ends chapter 3. It is only for reading: no plane, no score, nothing to win.
 const CLOSING := {

@@ -40,8 +40,8 @@ func _init() -> void:
 	pace = 2.0
 	level_notes = [
 		"Checkpoints repair your plane.",
-		"Enemies fire 15% faster and the wind is 15% stronger. No repairs at checkpoints.",
-		"Enemies fire 30% faster and the wind is 30% stronger. No repairs at checkpoints.",
+		"15% more guns, which fire 15% faster, and 15% more wind. No repairs at checkpoints.",
+		"30% more guns, which fire 30% faster, and 30% more wind. No repairs at checkpoints.",
 	]
 	checkpoints = [0.0, 36.0, 78.0]
 	hints = [

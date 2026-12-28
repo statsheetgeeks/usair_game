@@ -41,8 +41,8 @@ func _init() -> void:
 	light = Color(0.88, 0.92, 0.98)
 	level_notes = [
 		"Landing repairs your plane, and so do checkpoints.",
-		"Other planes are 15% faster. Only landing repairs your plane.",
-		"Other planes are 30% faster. Only landing repairs your plane.",
+		"15% more planes in the air, and they are 15% faster. Only landing repairs your plane.",
+		"30% more planes in the air, and they are 30% faster. Only landing repairs your plane.",
 	]
 	checkpoints = [0.0, 40.0, 80.0]
 	hints = [
