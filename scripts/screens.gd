@@ -207,7 +207,7 @@ func brief(m: Mission) -> void:
 	push(Vector2.ZERO)
 	_action_label.text = m.action
 	_action_label.add_theme_font_size_override("font_size", 21 if m.action.length() < 6 else 15)
-	_hint.offset_top = -132.0 if _action_on else -184.0 if m.bombers else -28.0
+	_hint.offset_top = -132.0 if _action_on else -84.0 if m.radar else -184.0 if m.bombers else -28.0
 	_hint.offset_bottom = _hint.offset_top
 
 

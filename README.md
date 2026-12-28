@@ -2,7 +2,7 @@
 
 A vertical scrolling plane shooter for phones, made with [Godot](https://godotengine.org) 4.8. Android comes first and iPhone later.
 
-Chapters 1 to 4 and one bonus mission are playable from start to finish.
+Chapters 1 to 5 and one bonus mission are playable from start to finish.
 
 **Chapter 1: World War I, 1918**
 
@@ -45,6 +45,14 @@ The chapter ends with a page about Hiroshima and Nagasaki. There is nothing to p
 | 1. Pusan | Several calls for help at once. Go first to the troops with the least time left |
 | 2. Chosin | Press **DROP** to land bridge sections in a crosswind that moves the circle and the plane |
 | 3. MiG Alley | Enemies come from behind. Press **BRAKE** so they fly past you, and watch your fuel |
+
+**Chapter 5: The Cold War, 1960 to 1964**
+
+| Mission | What's new |
+| --- | --- |
+| 1. Over Russia | No guns. Stay above each site to photograph it, and out of the sweeping radar beams |
+| 2. Cuban Missile Crisis | Fast and low. Press **PHOTO** when a missile site is in the frame |
+| 3. Blackbird | Hold **FASTER** to reach each test speed, while speed heats the engines and stiffens the steering |
 
 Every mission is open from the start while the game is being tested. A Mission Objective page comes before each one, with the story, what to do, how to fly it, and whether your bullets can hurt your own side.
 

@@ -18,10 +18,13 @@ const MISSIONS := [
 	"res://missions/13_pusan.gd",
 	"res://missions/14_chosin.gd",
 	"res://missions/15_mig_alley.gd",
+	"res://missions/16_over_russia.gd",
+	"res://missions/17_cuba.gd",
+	"res://missions/18_blackbird.gd",
 ]
 const CLOSING_AFTER := "res://missions/11_leyte.gd"
 const CHAPTERS := ["Chapter 1\nWorld War I, 1918", "Chapter 2\nWorld War II, 1941 to 1942", "Chapter 3\nWorld War II, 1943 to 1945",
-	"Bonus\nBerlin, 1948 to 1949", "Chapter 4\nKorea, 1950 to 1953"]
+	"Bonus\nBerlin, 1948 to 1949", "Chapter 4\nKorea, 1950 to 1953", "Chapter 5\nThe Cold War, 1960 to 1964"]
 const TICK := 1.0 / 60.0
 
 enum State { TITLE, BRIEF, PLAY, PAUSED, LOST, WON, CLOSING }
@@ -85,7 +88,7 @@ func _choose(i: int) -> void:
 	sim.lost.connect(_on_lost)
 	sim.won.connect(_on_won)
 	view.art.load_ground(missions[i].ground)
-	sound.jet(missions[i].brakes)
+	sound.jet(missions[i].jet)
 	view.sim = sim
 	screens.brief(missions[i])
 	_set_level(mini(level, open_levels(i) - 1))

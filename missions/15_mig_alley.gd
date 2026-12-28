@@ -29,6 +29,7 @@ func _init() -> void:
 	start_y = 0.56
 	floor_y = 0.66
 	brakes = true
+	jet = true
 	action = "BRAKE"
 	fuel = 165.0
 	skins = {"scout": "mig15", "mig": "mig15"}
