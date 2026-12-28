@@ -102,6 +102,12 @@ func _fly(path: String, level: Dictionary) -> void:
 		_check_line(sim)
 	if m.brakes:
 		_check_brakes(sim)
+	if m.radar:
+		_check_radar(sim)
+	if m.camera == "button":
+		_check_frame(sim)
+	if m.throttle:
+		_check_throttle(sim)
 
 	# Upgrades and repairs never go past their limits
 	for kind: String in ["repair", "crate"]:
@@ -131,6 +137,53 @@ func _check_cargo(sim: Sim) -> void:
 			sim.elapsed += TICK
 			sim._step_supplies(TICK)
 		_expect(k.fed, "a load lands in the circle with a wind of %d" % roundi(sim.gust()))
+	sim.start_over()
+
+
+func _check_radar(sim: Sim) -> void:
+	sim.reset()
+	sim._place(180.0, 500.0)
+	sim._make({"type": "radar", "x": 180.0}, 0)
+	var f := sim.foes[0]
+	f.y = 420.0
+	f.look = -PI / 2.0
+	for i in 60:
+		sim._step_radar(TICK)
+	_expect(sim.p.spotted == 0.0, "the radar sees nothing outside its beam")
+	f.look = PI / 2.0
+	for i in 70:
+		if sim.shells.is_empty():
+			sim._step_radar(TICK)
+	_expect(sim.shells.size() == 1 and sim.queue.size() == Sim.SAMS - 1, "a second in the beam brings up %d missiles" % Sim.SAMS)
+	sim.start_over()
+
+
+func _check_frame(sim: Sim) -> void:
+	for off: float in [0.0, 30.0, 60.0]:
+		sim.reset()
+		sim._place(180.0, 500.0)
+		sim._make({"type": "site", "pic": "site", "x": 180.0 + off}, 0)
+		sim.pockets[0].y = 500.0 - Sim.PHOTO_AHEAD
+		sim.press(true)
+		sim.press(false)
+		_expect(sim.supplied == (1 if off < 50.0 else 0) and sim.sharp == (1 if off == 0.0 else 0), "a target %d off the middle: %d photo, %d sharp" % [off, sim.supplied, sim.sharp])
+	sim.start_over()
+
+
+func _check_throttle(sim: Sim) -> void:
+	sim.reset()
+	sim.press(true)
+	for i in 300:
+		sim._step_throttle(TICK)
+	_expect(sim.p.speed == 1.0, "holding the throttle reaches full speed")
+	sim.p.safe = 0.0
+	for i in 1200:
+		sim._step_throttle(TICK)
+	_expect(sim.overheats > 0 and sim.hits > 0, "full speed for too long overheats the engines")
+	sim.press(false)
+	for i in 900:
+		sim._step_throttle(TICK)
+	_expect(sim.p.speed == 0.0 and sim.p.heat < 0.6, "letting go slows down and cools off")
 	sim.start_over()
 
 
@@ -245,7 +298,7 @@ func _pilot(sim: Sim, ticks: int) -> void:
 func _check_markings() -> void:
 	print("markings")
 	for folder in DirAccess.get_directories_at("res://art/markings"):
-		for plane: String in ["player", "wingman", "dh4", "bomber", "p40", "p400", "b26", "b17", "p51", "p47", "p38", "bf109", "fw190", "me110", "zero", "val", "kate", "c54", "c119", "t6", "yak", "f86", "mig15", "f84", "scout", "twoseater", "ace", "balloon"]:
+		for plane: String in ["player", "wingman", "dh4", "bomber", "p40", "p400", "b26", "b17", "p51", "p47", "p38", "bf109", "fw190", "me110", "zero", "val", "kate", "c54", "c119", "t6", "yak", "f86", "mig15", "f84", "u2", "rf101", "f104", "sr71", "scout", "twoseater", "ace", "balloon"]:
 			var mark := "res://art/markings/%s/%s.png" % [folder, plane]
 			var fits: bool = ResourceLoader.exists(mark) and load(mark).get_size() == load("res://art/sprites/%s.png" % plane).get_size()
 			_expect(fits, "%s markings fit the %s" % [folder, plane])

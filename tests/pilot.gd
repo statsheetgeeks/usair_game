@@ -30,6 +30,10 @@ static func plan(sim: Sim, ticks: int) -> Vector2:
 		to = _airlift(sim)
 	elif m.cargo:
 		to = _cargo(sim, to)
+	if m.camera:
+		to = _photos(sim, to)
+	if m.throttle:
+		to = _speed(sim, to)
 	if m.goal == "line":
 		to = _line(sim, to)
 	if m.brakes:
@@ -61,6 +65,42 @@ static func _cargo(sim: Sim, to: Vector2) -> Vector2:
 		sim.press(true)
 		sim.press(false)
 	return to
+
+
+## Put the next target under the camera, or in its frame.
+static func _photos(sim: Sim, to: Vector2) -> Vector2:
+	var goal: Sim.Pocket = null
+	var ahead := Sim.PHOTO_AHEAD if sim.mission.camera == "button" else 0.0
+	for k in sim.pockets:
+		if not k.fed and k.y < sim.height - 70.0 - ahead and (goal == null or k.y > goal.y):
+			goal = k
+	if goal == null:
+		return to
+	to = Vector2(goal.x, clampf(goal.y + ahead, sim.height * 0.55, sim.height - 60.0))
+	var miss := Vector2(goal.x, goal.y + ahead).distance_to(Vector2(sim.p.x, sim.p.y))
+	if ahead and (miss < 14.0 or miss < 36.0 and goal.y + ahead > sim.p.y + 10.0):
+		sim.press(true)
+		sim.press(false)
+	return to
+
+
+## Work the throttle to hold the test speed, and stay out from under storms.
+static func _speed(sim: Sim, _to: Vector2) -> Vector2:
+	var want: float = sim.test.get("mach", 0.95)
+	if (sim.mach() < want) != sim.action:
+		sim.press(sim.mach() < want)
+	var best := 180.0
+	var room := -1.0
+	for x in range(30, 340, 15):
+		var gap := 400.0
+		for f in sim.foes:
+			if f.y > sim.p.y - 420.0 and f.y < sim.p.y + 60.0:
+				gap = minf(gap, absf(f.x - x))
+		gap -= absf(sim.p.x - x) * 0.3
+		if gap > room:
+			room = gap
+			best = x
+	return Vector2(best, sim.height * 0.72)
 
 
 ## Go to the troops with the least time left.

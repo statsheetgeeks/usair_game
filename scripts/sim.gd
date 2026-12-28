@@ -30,6 +30,17 @@ const LOST_LIMIT := 3          ## parts of the line that can break between two c
 const BRAKE_WAIT := 2.5        ## seconds before the speed brake works again
 const BRAKE_REACH := 330.0     ## how far behind you a plane is thrown off by it
 const BRAKE_FUEL := 0.02       ## the part of a full tank that one use costs
+const RADAR_RANGE := 165.0
+const RADAR_WIDTH := 0.5       ## half the width of a radar beam, as an angle
+const SAMS := 5                ## missiles fired each time the radar gets a fix
+const PHOTO_TIME := 1.3        ## seconds over a target before a U-2 has its pictures
+const PHOTO_AHEAD := 110.0     ## the RF-101's camera looks this far in front of the plane
+const PHOTO_REACH := {"auto": 36.0, "button": 42.0}
+const PHOTO_SHARP := 17.0      ## a target this near the middle of the frame makes a sharp picture
+const PHOTO_WAIT := 0.7
+const BAND := 0.08             ## how far from a test speed still counts, in Mach numbers
+const MACH_LOW := 0.6          ## the speed with the throttle closed
+const MACH_SPAN := 1.1         ## how much the throttle adds
 ## The loads that are dropped with one press of the button.
 ##   ahead  how far in front of the plane it lands    fall  seconds until it lands
 ##   reach  how near the middle it must land          wait  seconds before the next one is ready
@@ -73,6 +84,12 @@ class Player:
 	var fuel := 1.0
 	var brake := 0.0    ## seconds left with the speed brake out
 	var outside := 0.0  ## seconds spent outside the corridor
+	var spotted := 0.0  ## how close the radar is to a fix on the plane, 0 to 1
+	var in_beam := false
+	var speed := 0.2    ## the throttle, 0 to 1
+	var heat := 0.0     ## how hot the engines are, 0 to 1
+	var pull := 0.0     ## seconds left of engine trouble
+	var pull_way := 1.0 ## which way it drags the plane
 
 class Foe:
 	var type := ""
@@ -147,6 +164,8 @@ class Pocket:
 	var shown := 0.0
 	var age := 0.0
 	var fed := false
+	var pic := ""       ## the picture of a target for the cameras
+	var film := 0.0     ## how much of it has been photographed, 0 to 1
 	var gone := false
 
 class Parcel:
@@ -279,6 +298,10 @@ var loads := 0          ## landings made with a full load
 var held := 0           ## parts of the line that were saved
 var broken := 0         ## parts of the line lost since the last checkpoint
 var downed := 0         ## MiGs shot down
+var sharp := 0          ## pictures with the target in the middle
+var tests := 0          ## test speeds held long enough
+var overheats := 0
+var test := {}          ## the test speed being flown: mach, secs and how much is done
 var targets := 0        ## bridges and strongpoints destroyed
 var stick := Vector2.ZERO   ## how the aiming stick is pushed
 var center := Vector2.ZERO  ## the middle of a roaming formation
@@ -346,6 +369,10 @@ func reset(cp := 0, keep := {}) -> void:
 	loads = keep.get("loads", 0)
 	held = keep.get("held", 0)
 	downed = keep.get("downed", 0)
+	sharp = keep.get("sharp", 0)
+	tests = keep.get("tests", 0)
+	overheats = keep.get("overheats", 0)
+	test = {}
 	broken = 0
 	stick = Vector2.ZERO
 	center = Vector2(W / 2, height * 0.5)
@@ -393,15 +420,20 @@ func reset(cp := 0, keep := {}) -> void:
 func _save() -> void:
 	saved = {"score": score, "freed": freed, "hits": hits, "gun": p.gun, "detour": detour, "balloons": balloons,
 		"supplied": supplied, "wasted": wasted, "passes": passes, "ships_safe": ships_safe,
-		"runs": runs, "friendly": friendly, "targets": targets, "loads": loads, "held": held, "downed": downed, "fuel": p.fuel, "bombers": bombers.map(func(b: Bomber) -> int: return 0 if b.gone else 1)}
+		"runs": runs, "friendly": friendly, "targets": targets, "loads": loads, "held": held, "downed": downed, "fuel": p.fuel, "sharp": sharp, "tests": tests, "overheats": overheats, "bombers": bombers.map(func(b: Bomber) -> int: return 0 if b.gone else 1)}
 
 
 ## Move the plane by a finger's movement on the screen.
 func drag(by: Vector2) -> void:
 	if dead_for > 0.0:
 		return
-	var k: float = tune.handling * mission.handling
+	var k: float = tune.handling * mission.handling * _stiff()
 	_place(p.x + by.x * k, p.y + by.y * k)
+
+
+## The faster a plane with a throttle goes, the heavier it is to steer.
+func _stiff() -> float:
+	return lerpf(1.1, 0.5, p.speed) if mission.throttle else 1.0
 
 
 func _place(x: float, y: float) -> void:
@@ -420,6 +452,8 @@ func press(down: bool) -> void:
 		_drop_cargo()
 	if mission.brakes and down and not action:
 		_brake()
+	if mission.camera == "button" and down and not action:
+		_photograph()
 	if mission.torpedoes and action and not down:
 		if p.steady >= 1.0 and carrier and carrier.turning == 0.0:
 			_launch()
@@ -478,6 +512,10 @@ func progress() -> Array[int]:
 			return [loads, mission.count("runway")]
 		"line":
 			return [held, mission.count("tank")]
+		"photos":
+			return [supplied, mission.count("site")]
+		"tests":
+			return [tests, mission.count("test")]
 		"migs":
 			return [downed, mission.total("mig")]
 	return [freed, mission.count("nest")]
@@ -490,7 +528,7 @@ func step(dt: float) -> void:
 		freeze -= dt
 		return
 	elapsed += dt
-	ground_speed = mission.scroll * (1.0 - (0.65 if p.rearm > 0.0 else 0.45) * p.low) * (0.6 if p.brake > 0.0 else 1.0)
+	ground_speed = mission.scroll * (1.0 - (0.65 if p.rearm > 0.0 else 0.45) * p.low) * (0.6 if p.brake > 0.0 else 1.0) * (1.0 + 2.4 * p.speed if mission.throttle else 1.0)
 	scroll += ground_speed * dt
 	if gate.is_empty():
 		time += dt
@@ -568,7 +606,7 @@ func _checkpoints() -> void:
 func _fly(dt: float) -> void:
 	var before := p.x
 	if steer != Vector2.ZERO:
-		var speed: float = (0.71 if steer.x != 0.0 and steer.y != 0.0 else 1.0) * 190.0 * tune.handling * mission.handling * dt
+		var speed: float = (0.71 if steer.x != 0.0 and steer.y != 0.0 else 1.0) * 190.0 * tune.handling * mission.handling * _stiff() * dt
 		_place(p.x + signf(steer.x) * speed, p.y + signf(steer.y) * speed)
 	if mission.wind:   # the same wind that carries the load pushes the plane
 		_place(p.x + gust() * 0.45 * dt, p.y)
@@ -603,6 +641,10 @@ func _fly(dt: float) -> void:
 		_rear_gun(dt)
 	p.bomb_wait -= dt
 	p.brake -= dt
+	if mission.radar:
+		_step_radar(dt)
+	if mission.throttle:
+		_step_throttle(dt)
 	if mission.corridor:
 		_keep_inside(dt)
 	if mission.fuel and won_for == 0.0:
@@ -1010,6 +1052,84 @@ func _defend(b: Bomber, dt: float) -> void:
 			return
 
 
+# ---- Cameras, radar and test flying
+
+func _got_photo(k: Pocket, in_middle: bool) -> void:
+	k.fed = true
+	supplied += 1
+	sharp += 1 if in_middle else 0
+	score += 1500 if in_middle else 1000
+	sound.emit("good")
+	_say(k.x, k.y - 40.0, "Perfectly sharp +1500" if in_middle else "Photographed +1000", -16, 1.4, true)
+
+
+## Take one picture of whatever is in the frame ahead.
+func _photograph() -> void:
+	if p.bomb_wait > 0.0:
+		return
+	p.bomb_wait = PHOTO_WAIT
+	sound.emit("order")
+	_puff(p.x, p.y - PHOTO_AHEAD, "ring", 0, 0, 46, 0.25)
+	for k in pockets:
+		var miss := Vector2(k.x - p.x, k.y - p.y + PHOTO_AHEAD).length()
+		if not k.fed and miss < PHOTO_REACH.button:
+			_got_photo(k, miss < PHOTO_SHARP)
+			return
+	wasted += 1
+	_say(p.x, p.y - PHOTO_AHEAD, "Nothing in the frame", -10, 0.8, true)
+
+
+## While a beam is on the plane the radar gets closer to a fix. At a full fix, missiles come up one after another.
+func _step_radar(dt: float) -> void:
+	p.in_beam = foes.any(func(f: Foe) -> bool: return f.type == "radar" and lit(f, p.x, p.y))
+	p.spotted = clampf(p.spotted + (dt * level.pace / 0.9 if p.in_beam else -dt / 9.0), 0.0, 1.0)
+	if p.spotted >= 1.0 and won_for == 0.0:
+		p.spotted = 0.35
+		_say(p.x, p.y - 50.0, "Missiles! Keep moving", -10, 1.6, true)
+		_make({"type": "sam"}, 0)
+		for i in range(1, SAMS):
+			queue.append({"at": elapsed + i * 0.45, "i": i, "wave": {"type": "sam"}})
+
+
+## Whether a radar's beam is on this spot
+func lit(f: Foe, x: float, y: float) -> bool:
+	var to := Vector2(x - f.x, y - f.y)
+	return to.length() < RADAR_RANGE and absf(angle_difference(f.look, to.angle())) < RADAR_WIDTH
+
+
+## The throttle, the heat in the engines, engine trouble, and the test speed to hold
+func _step_throttle(dt: float) -> void:
+	p.speed = clampf(p.speed + (0.3 if action and p.pull <= 0.0 else -0.2) * dt, 0.0, 1.0)
+	p.heat = clampf(p.heat + (0.3 * p.speed * p.speed * level.pace - 0.09) * dt, 0.0, 1.0)
+	if p.heat >= 1.0 and won_for == 0.0:
+		p.heat = 0.55
+		p.speed *= 0.4
+		overheats += 1
+		_say(p.x, p.y - 60.0, "Engines overheated!", -10, 1.5, true)
+		_hurt("heat")
+	if p.pull > 0.0:
+		p.pull -= dt
+		_place(p.x + p.pull_way * 62.0 * level.pace * dt, p.y)
+		if randf() < 0.5:
+			_puff(p.x + p.pull_way * 21.0, p.y + 40.0, "smoke", 0, 120, 5, 0.5)
+	if test.is_empty() or won_for > 0.0:
+		return
+	if absf(mach() - test.mach) <= BAND:
+		test.done += dt / test.secs
+	else:
+		test.done = maxf(0.0, test.done - dt * 0.05)
+	if test.done >= 1.0:
+		tests += 1
+		score += 1500
+		sound.emit("good")
+		_say(p.x, p.y - 60.0, "Mach %.1f, test done +1500" % test.mach, -16, 1.6, true)
+		test = {}
+
+
+func mach() -> float:
+	return MACH_LOW + MACH_SPAN * p.speed
+
+
 # ---- Bombs, loads and the speed brake
 
 ## The crosswind right now: how far to the side a load would drift. It swings from one side to the other.
@@ -1108,6 +1228,10 @@ func _step_supplies(dt: float) -> void:
 	for k in pockets:
 		k.age += dt
 		k.y += ground_speed * dt
+		if mission.camera == "auto" and not k.fed and dead_for == 0.0 and _near(k.x, k.y, p.x, p.y, PHOTO_REACH.auto):
+			k.film += dt / PHOTO_TIME
+			if k.film >= 1.0:
+				_got_photo(k, false)
 		if not k.seen and dead_for == 0.0 and _near(k.x, k.y, p.x, p.y, 190.0):
 			k.seen = true
 			_say(k.x, k.y - 40.0, "Found them", -14, 1.2, true)
@@ -1153,13 +1277,22 @@ func _land(c: Parcel) -> void:
 func _step_gate(dt: float) -> void:
 	if gate.is_empty() or dead_for > 0.0:
 		return
+	if gate.type == "test":   # hold the speed for as long as it takes, with storms still coming
+		gate_wait -= dt
+		if test.is_empty():
+			gate = {}
+			gate_wait = 0.0
+		elif gate_wait <= 0.0:
+			gate_wait = 2.6 / level.pace
+			_make({"type": "storm", "x": randf_range(50.0, W - 50.0)}, 0)
+		return
 	if gate.type == "carrier":   # it stays until a torpedo run makes it turn away
 		if carrier == null:
 			gate = {}
 		return
 	if gate_target and not gate_target.gone:
 		if gate_target.y < height + 40.0:
-			if gate.type == "pocket" and gate_target.fed or gate.type == "runway" and gate_target.used:
+			if gate.type in ["pocket", "site"] and gate_target.fed or gate.type == "runway" and gate_target.used:
 				if progress()[0] >= mission.supplies_needed:
 					gate = {}
 				else:   # one more is needed, so another comes along
@@ -1170,7 +1303,7 @@ func _step_gate(dt: float) -> void:
 	elif gate_target and gate.type in ["balloon", "bridge"]:   # it was destroyed
 		gate = {}
 		return
-	if gate.type == "pocket" and supplied >= mission.supplies_needed:
+	if gate.type in ["pocket", "site"] and supplied >= mission.supplies_needed:
 		gate = {}
 		return
 	# It slipped past, so circle round for another try
@@ -1196,7 +1329,7 @@ func _tidy() -> void:
 	shells = shells.filter(live)
 	drops = drops.filter(live)
 	squads = squads.filter(live)
-	pockets = pockets.filter(live)
+	pockets = pockets.filter(func(k: Pocket) -> bool: return not k.gone and k.y < height + 80.0)
 	parcels = parcels.filter(live)
 	fx = fx.filter(func(e: Fx) -> bool: return e.age < e.life)
 
@@ -1206,10 +1339,34 @@ func _tidy() -> void:
 func _make(w: Dictionary, i: int) -> void:
 	if w.get("gate", false):
 		gate = w.duplicate()
-	if w.type == "pocket":
+	if w.type == "test":
+		test = {"mach": w.mach, "secs": w.secs, "done": 0.0}
+		return
+	if w.type == "trouble":
+		p.pull = 2.2
+		p.pull_way = w.way
+		p.speed *= 0.75
+		sound.emit("warn")
+		_say(p.x, p.y - 60.0, "%s engine trouble! Steer %s" % (["Left", "right"] if w.way < 0.0 else ["Right", "left"]), -8, 1.8, true)
+		return
+	if w.type == "sam":
+		var s := Shell.new()
+		s.x = clampf(p.x + p.bank * 110.0 + randf_range(-30.0, 30.0), 20.0, W - 20.0)
+		s.y = clampf(p.y + randf_range(-24.0, 24.0), 60.0, height - 30.0)
+		s.left = 1.2
+		s.full = 1.2
+		s.r = 56.0
+		s.by = "sam"
+		shells.append(s)
+		sound.emit("warn")
+		return
+	if w.type in ["pocket", "site"]:
 		var k := Pocket.new()
 		k.x = w.x
-		if mission.cargo:   # these people are waiting in the open
+		k.pic = w.get("pic", "")
+		if mission.camera == "button":   # an arrow at the top shows where it will appear
+			k.y = -mission.scroll * 1.2
+		if mission.cargo or mission.camera:   # these people are waiting in the open
 			k.seen = true
 			k.shown = 1.0
 		pockets.append(k)
@@ -1322,6 +1479,9 @@ func _make(w: Dictionary, i: int) -> void:
 		e.y = f.y
 		e.foe = f
 		extras.append(e)
+	if f.type == "radar":
+		f.look = w.get("start", 0.0)
+		f.dx = w.get("turn", 1.0)
 	if f.type == "tank":
 		f.full = w.secs
 		f.left = w.secs
@@ -1377,9 +1537,14 @@ func _move(f: Foe, dt: float) -> void:
 			f.x = road(f.y)
 		elif f.type == "tank":
 			_advance(f, dt)
+		elif f.type == "radar":
+			f.look = wrapf(f.look + f.dx * level.pace * dt, -PI, PI)
 	elif f.type == "mig":
 		_chase(f, dt)
 		return
+	elif f.type == "storm":   # it comes at you faster the faster you fly
+		f.y += (80.0 + 200.0 * p.speed) * level.pace * dt
+		f.x = f.x0 + sin(f.age * 0.9) * 14.0
 	elif f.type == "transport":   # another plane in line for Berlin, a little slower than you
 		f.y += 48.0 * level.pace * dt
 		f.x = f.x0 + corridor(f.y) - 180.0

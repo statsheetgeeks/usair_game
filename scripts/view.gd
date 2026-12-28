@@ -64,6 +64,7 @@ func _draw() -> void:
 	_draw_extras()
 	_draw_squads(now)
 	_draw_pockets(now)
+	_draw_beams()
 	_draw_guns()
 	_draw_alerts(now)
 	_draw_shadows()
@@ -103,6 +104,9 @@ func _draw() -> void:
 	_draw_turrets()
 	_draw_sights()
 	_draw_cargo_mark()
+	_draw_frame()
+	_draw_radar_bar()
+	_draw_test()
 	_draw_ammo()
 	_draw_fuel()
 	_draw_wind()
@@ -161,9 +165,9 @@ func _propeller(x: float, y: float, ang: float, r: float, off: float, side: floa
 
 
 func _text(t: String, x: float, y: float, size: int, alpha: float) -> void:
-	var at := Vector2(x - 150.0, y)
-	draw_string_outline(font, at, t, HORIZONTAL_ALIGNMENT_CENTER, 300, size, 5, Color(0.055, 0.11, 0.165, 0.85 * alpha))
-	draw_string(font, at, t, HORIZONTAL_ALIGNMENT_CENTER, 300, size, Color(1, 1, 1, alpha))
+	var at := Vector2(x - 180.0, y)
+	draw_string_outline(font, at, t, HORIZONTAL_ALIGNMENT_CENTER, 360, size, 5, Color(0.055, 0.11, 0.165, 0.85 * alpha))
+	draw_string(font, at, t, HORIZONTAL_ALIGNMENT_CENTER, 360, size, Color(1, 1, 1, alpha))
 
 
 # ---- Layers, from the ground up
@@ -379,6 +383,95 @@ func _draw_ammo() -> void:
 		draw_style_box(_bar if left < 0.3 else _bar_ammo, Rect2(18, y + 2, maxf(6.0, 120.0 * left), 10))
 
 
+## Radar beams sweeping over the ground. A beam turns red while it is on your plane.
+func _draw_beams() -> void:
+	for f in sim.foes:
+		if f.type != "radar":
+			continue
+		_plain()
+		var here := Vector2(f.x, f.y)
+		var on := sim.lit(f, sim.p.x, sim.p.y) and not title
+		var col := RED if on else Color("fff0a0")
+		draw_arc(here, Sim.RADAR_RANGE, 0, TAU, 72, Color(col, 0.35), 1.5, true)
+		var fan := PackedVector2Array([here])
+		for i in 13:
+			fan.append(here + Vector2.from_angle(f.look + (i / 6.0 - 1.0) * Sim.RADAR_WIDTH) * Sim.RADAR_RANGE)
+		draw_colored_polygon(fan, Color(col, 0.5 if on else 0.34))
+		draw_line(here, fan[1], Color(col, 0.8), 2.0, true)
+		draw_line(here, fan[13], Color(col, 0.8), 2.0, true)
+
+
+## A target for the cameras, with a ring that fills as it is photographed
+func _draw_site(k: Sim.Pocket, now: float) -> void:
+	var button := sim.mission.camera == "button"
+	if k.y < -20.0:
+		if button and not title:   # it is coming, here
+			_plain()
+			var y := 96.0 + sin(now * 9.0) * 5.0
+			for i in 2:
+				draw_polyline([Vector2(k.x - 15, y + i * 13.0), Vector2(k.x, y + 11 + i * 13.0), Vector2(k.x + 15, y + i * 13.0)], Color("ffd257"), 5.0, true)
+		return
+	_put(k.pic, k.x, k.y)
+	_plain()
+	var here := Vector2(k.x, k.y)
+	var reach: float = Sim.PHOTO_REACH[sim.mission.camera] + 8.0
+	if k.fed:
+		draw_polyline([here + Vector2(-13, 0), here + Vector2(-4, 10), here + Vector2(15, -12)], Color("14283c"), 11.0, true)
+		draw_polyline([here + Vector2(-13, 0), here + Vector2(-4, 10), here + Vector2(15, -12)], Color("9fe07a"), 6.0, true)
+		return
+	draw_arc(here, reach, 0, TAU, 48, Color(1, 1, 1, 0.85), 2.5, true)
+	if k.film > 0.0:
+		draw_arc(here, reach, -PI / 2.0, -PI / 2.0 + TAU * minf(1.0, k.film), 48, Color("9fe07a"), 6.0, true)
+
+
+## The camera's frame, ahead of the plane. It turns green when a target is inside.
+func _draw_frame() -> void:
+	if sim.mission.camera != "button" or title or sim.dead_for > 0.0 or sim.won_for > 0.0:
+		return
+	_plain()
+	var c := Vector2(sim.p.x, sim.p.y - Sim.PHOTO_AHEAD)
+	var full := sim.pockets.any(func(k: Sim.Pocket) -> bool: return not k.fed and Vector2(k.x, k.y).distance_to(c) < Sim.PHOTO_REACH.button)
+	var col := Color(1, 1, 1, 0.4) if sim.p.bomb_wait > 0.0 else Color("9fe07a") if full else Color.WHITE
+	for q: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+		var at := c + q * Vector2(46, 38)
+		draw_polyline([at - Vector2(q.x * 16.0, 0), at, at - Vector2(0, q.y * 16.0)], col, 3.5)
+	draw_line(c - Vector2(7, 0), c + Vector2(7, 0), col, 2.0)
+	draw_line(c - Vector2(0, 7), c + Vector2(0, 7), col, 2.0)
+
+
+func _gauge(caption: String, y: float, part: float, style: StyleBox) -> void:
+	_text(caption, 78.0, y - 6.0, 15, 1.0)
+	draw_style_box(_bar_back, Rect2(16, y, 124, 14))
+	if part > 0.01:
+		draw_style_box(style, Rect2(18, y + 2, maxf(6.0, 120.0 * part), 10))
+
+
+func _draw_radar_bar() -> void:
+	if not sim.mission.radar or title:
+		return
+	_plain()
+	_gauge("RADAR FIX", sim.height - 42.0, sim.p.spotted, _bar if sim.p.in_beam or sim.p.spotted > 0.7 else _bar_ammo)
+
+
+## Speed and engine heat, with the test speed to hold marked in green
+func _draw_test() -> void:
+	if not sim.mission.throttle or title:
+		return
+	_plain()
+	var p := sim.p
+	_gauge("ENGINE HEAT", sim.height - 38.0, p.heat, _bar if p.heat > 0.7 else _bar_ammo)
+	var y := sim.height - 88.0
+	_gauge("MACH %.2f" % sim.mach(), y, 0.0, _bar)
+	if not sim.test.is_empty():
+		var at: float = (sim.test.mach - Sim.MACH_LOW) / Sim.MACH_SPAN
+		var half := Sim.BAND / Sim.MACH_SPAN
+		draw_rect(Rect2(18.0 + 120.0 * (at - half), y + 1, 240.0 * half, 12), Color("5fb648"))
+		if absf(sim.mach() - sim.test.mach) <= Sim.BAND or sim.test.done > 0.0:
+			draw_arc(Vector2(p.x, p.y), 66.0, -PI / 2.0, -PI / 2.0 + TAU * clampf(sim.test.done, 0.0, 1.0), 56, Color("9fe07a"), 5.0, true)
+			draw_arc(Vector2(p.x, p.y), 66.0, 0, TAU, 56, Color(1, 1, 1, 0.3), 1.5, true)
+	draw_rect(Rect2(16.5 + 120.0 * p.speed, y - 3.0, 3.0, 20.0), Color.WHITE)
+
+
 func _landing_ring() -> void:
 	draw_arc(Vector2(sim.p.x, sim.p.y), 40.0, -PI / 2.0, -PI / 2.0 + TAU * sim.p.rearm, 40, Color("9fe07a"), 5.0, true)
 
@@ -446,7 +539,9 @@ func _draw_guns() -> void:
 			_flash(f, 0.0, 1.0, 0.5)
 		elif f.ground and f.type not in ["balloon", "bridge"]:
 			_put(f.type, f.x, f.y)
-			if Enemies.KIND[f.type].has("gun"):
+			if f.type == "radar":
+				_put("radar_gun", f.x, f.y, f.look + PI / 2.0)
+			elif Enemies.KIND[f.type].has("gun"):
 				_put(Enemies.KIND[f.type].gun, f.x, f.y, atan2(sim.p.y - f.y, sim.p.x - f.x) - PI / 2.0)
 			_flash(f, 0.0, 1.0, 0.6)
 
@@ -467,7 +562,7 @@ func _draw_alerts(now: float) -> void:
 func _draw_shadows() -> void:
 	var dark := Color(0.063, 0.094, 0.059, 0.3)
 	for f in sim.foes:
-		if not f.ground or f.type == "balloon":
+		if f.type != "storm" and (not f.ground or f.type == "balloon"):
 			_shadow(_skin(f), f.x, f.y, 0.0 if f.ground else f.ang, 0.82, dark)
 	for b in sim.bombers:
 		if not b.gone:
@@ -491,6 +586,12 @@ func _draw_shell(s: Sim.Shell) -> void:
 	_oval(s.x, s.y, s.r, s.r, Color(0.847, 0.188, 0.149, 0.16 + (1.0 - k) * 0.25))
 	draw_arc(c, s.r, 0, TAU, 48, Color.WHITE, 3.0, true)
 	draw_arc(c, maxf(0.5, s.r * k), 0, TAU, 48, RED, 3.0, true)
+	if s.by == "sam":   # the missile climbing to that spot
+		var from := c + Vector2(70.0, 190.0) * k
+		for i in 6:
+			var back := from + Vector2(70.0, 190.0).normalized() * (24.0 + i * 11.0)
+			_oval(back.x, back.y, 4.0 + i, 4.0 + i, Color(1, 1, 1, 0.5 - i * 0.07))
+		_put("sam", from.x, from.y, -0.35, 1.2 - 0.6 * k, 1.2 - 0.6 * k)
 
 
 func _draw_foes() -> void:
@@ -503,6 +604,9 @@ func _draw_foes() -> void:
 			draw_arc(Vector2(mark.x, mark.y), 34.0, 0, TAU, 40, Color(RED, glow + 0.2), 3.0, true)
 	for f in sim.foes:
 		if f.ground:
+			continue
+		if f.type == "storm":
+			_put("storm", f.x, f.y)
 			continue
 		var roll := 1.0 - absf(sin(f.age * 1.9)) * 0.16 if f.type == "scout" else 1.0
 		_put(_skin(f), f.x, f.y, f.ang, roll)
@@ -538,7 +642,8 @@ func _draw_fx(e: Sim.Fx) -> void:
 	var at := Vector2(e.x, e.y)
 	match e.kind:
 		"text":
-			_text(e.text, clampf(e.x, 50.0, W - 50.0), e.y, 18 if e.big else 15, 1.0 - k * k)
+			var half := minf(W / 2.0, font.get_string_size(e.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18 if e.big else 15).x / 2.0 + 8.0)
+			_text(e.text, clampf(e.x, half, W - half), e.y, 18 if e.big else 15, 1.0 - k * k)
 		"ring":
 			draw_arc(at, e.r * (0.3 + k * 0.8), 0, TAU, 40, Color(1, 0.94, 0.78, 1.0 - k), 5.0 * (1.0 - k) + 0.1, true)
 		"spark":
@@ -568,6 +673,9 @@ func _draw_ring(f: Sim.Foe) -> void:
 ## The trapped men. Until you come near, all you see is a mirror flash among the trees.
 func _draw_pockets(now: float) -> void:
 	for k in sim.pockets:
+		if sim.mission.camera:
+			_draw_site(k, now)
+			continue
 		if sim.mission.cargo:
 			_draw_waiting(k, now)
 			continue
