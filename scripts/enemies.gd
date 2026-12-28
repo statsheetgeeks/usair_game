@@ -2,6 +2,7 @@ class_name Enemies extends RefCounted
 ## Every enemy's strength, size and score.
 ##   hp      hits to destroy          r     size, as a radius
 ##   points  score                    ground  moves with the ground instead of flying
+##   armored bullets bounce off, so it takes a bomb
 ##   gun     picture that turns to face the player
 
 const KIND := {
@@ -12,6 +13,10 @@ const KIND := {
 	"nest": {"hp": 7, "r": 20.0, "points": 250, "ground": true, "gun": "nest_gun"},
 	"flak": {"hp": 15, "r": 25.0, "points": 500, "ground": true, "gun": "flak_gun"},
 	"val": {"hp": 6, "r": 19.0, "points": 200},
+	"diver": {"hp": 4, "r": 18.0, "points": 300},
+	"bunker": {"hp": 30, "r": 27.0, "points": 600, "ground": true, "armored": true},
+	"bridge": {"hp": 50, "r": 30.0, "points": 1000, "ground": true, "armored": true},
+	"truck": {"hp": 8, "r": 17.0, "points": 200, "ground": true},
 	"destroyer": {"hp": 34, "r": 26.0, "points": 800, "ground": true},
 }
 
@@ -19,5 +24,5 @@ const KIND := {
 const BLAME := {
 	"scout": "enemy scouts", "twoseater": "two-seater gunners", "ace": "the ace",
 	"nest": "gun nests", "flak": "artillery", "ram": "collisions", "val": "dive bombers", "bomb": "falling bombs",
-	"destroyer": "destroyers", "carrier": "the carrier's guns", "balloon": "the guns around the balloons",
+	"destroyer": "destroyers", "diver": "diving planes", "bunker": "strongpoints", "carrier": "the carrier's guns", "balloon": "the guns around the balloons",
 }

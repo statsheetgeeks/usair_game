@@ -6,6 +6,7 @@ signal level_chosen(level: int)
 signal fly
 signal next
 signal replay
+signal closing
 signal menu
 signal again
 signal pause
@@ -21,6 +22,19 @@ const LEVEL_NOTES := [
 	"Enemies fire 15% faster and are 15% tougher. Half the usual crates and repairs, and none at checkpoints.",
 	"Enemies fire 30% faster and are 30% tougher. A quarter of the usual crates and repairs, and none at checkpoints.",
 ]
+## The page that ends chapter 3. It is only for reading: no plane, no score, nothing to win.
+const CLOSING := {
+	"chapter": 2,
+	"title": "August 1945",
+	"text": [
+		"On August 6, 1945, an American B-29 dropped an atomic bomb on the city of Hiroshima. On August 9, a second bomb was dropped on Nagasaki.",
+		"By the end of that year, about 140,000 people had died in Hiroshima and more than 70,000 in Nagasaki. Most of them were civilians.",
+		"Many who survived lived with burns, illness and loss for the rest of their lives.",
+		"Japan announced its surrender on August 15. No nuclear weapon has been used in war since.",
+	],
+	"note": "The Hiroshima Peace Memorial Museum keeps the belongings and stories of people who were there.",
+	"link": "https://artsandculture.google.com/partner/hiroshima-peace-memorial-museum?hl=en",
+}
 const SLIDERS := [
 	# label, setting, lowest, highest, step
 	["Plane handling", "handling", 0.7, 2.0, 0.05],
@@ -53,6 +67,8 @@ var _replay: Button
 var _unlocked: Label
 var _action := Panel.new()
 var _action_on := false
+var _push := Vector2.ZERO           ## how far the aiming stick is pushed
+var _is_stick := false
 var _action_label := Label.new()
 var _chapters: Array[Control] = []
 var _chapter_names: Array = []
@@ -110,7 +126,10 @@ func setup(missions: Array[Mission], chapters: Array, tune: Dictionary, sound_on
 		b.draw.connect(_draw_medals.bind(b))
 		_picks.append(b)
 
+	_button(_chapters[CLOSING.chapter], CLOSING.title, closing.emit, true)
+
 	_build_brief()
+	_build_closing()
 	_build_pause(sound_on)
 
 	var lost := _panel("lost")
@@ -183,6 +202,8 @@ func brief(m: Mission) -> void:
 	_won_text.text = m.won_text
 	_won_text.visible = m.won_text != ""
 	_action_on = m.action != ""
+	_is_stick = m.turrets
+	push(Vector2.ZERO)
 	_action_label.text = m.action
 	_action_label.add_theme_font_size_override("font_size", 21 if m.action.length() < 6 else 15)
 	_hint.offset_top = -132.0 if _action_on else -184.0 if m.bombers else -28.0
@@ -214,6 +235,13 @@ func show_medals(earned: Array) -> void:
 ## Where the extra button is, or an empty area when this mission has none.
 func action_area() -> Rect2:
 	return _action.get_global_rect().grow(8.0) if _action.visible else Rect2()
+
+
+## Move the aiming stick's knob.
+func push(way: Vector2) -> void:
+	_push = way
+	_action_label.visible = not _is_stick or way == Vector2.ZERO
+	_action.queue_redraw()
 
 
 func press_action(down: bool) -> void:
@@ -268,7 +296,9 @@ func fill_lost(sim: Sim, blame: String) -> void:
 
 
 ## unlocked is the name of the difficulty this win opened up, or empty.
-func fill_won(sim: Sim, best: int, record: bool, last: bool, unlocked: String) -> void:
+## after is what the red button leads to.
+func fill_won(sim: Sim, best: int, record: bool, last: bool, unlocked: String, after := "Next mission") -> void:
+	_next.text = after
 	_next.visible = not last
 	_won_score.text = commas(sim.score)
 	_won_best.text = "Your best so far" if record else "Best " + commas(best)
@@ -384,6 +414,9 @@ func _build_action() -> void:
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	l.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_action.add_child(l)
+	_action.draw.connect(func() -> void:
+		if _is_stick and _push != Vector2.ZERO:
+			_action.draw_circle(_action.size / 2.0 + _push * 26.0, 17.0, Color.WHITE, true, -1, true))
 	_frame.add_child(_action)
 
 
@@ -466,6 +499,19 @@ func _build_brief() -> void:
 	var back := _button(pair, "All missions", menu.emit, true)
 	back.size_flags_stretch_ratio = 0.7
 	_fly = _button(pair, "Fly", fly.emit)
+
+
+func _build_closing() -> void:
+	var page := _panel("closing")
+	_panels.closing.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	page.alignment = BoxContainer.ALIGNMENT_CENTER
+	page.add_theme_constant_override("separation", 18)
+	_heading(page, CLOSING.title, 32)
+	for part: String in CLOSING.text:
+		_text(page, part).add_theme_color_override("font_color", Color.WHITE)
+	_text(page, CLOSING.note)
+	_button(page, "Visit the museum online", OS.shell_open.bind(CLOSING.link), true)
+	_button(page, "All missions", menu.emit, true)
 
 
 ## A small padlock on a difficulty that isn't open yet

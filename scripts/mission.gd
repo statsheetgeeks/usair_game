@@ -34,6 +34,15 @@ var supplies := false                  ## the extra button flies low and drops a
 var supplies_needed := 0
 var wingman := false                   ## tap an enemy to send your wingman after it
 var bombers := false                   ## three friendly bombers fly below you
+var formation: Array[Vector2] = [Vector2(0, 118), Vector2(-88, 66), Vector2(88, 66)]
+									   ## where the friendly bombers fly: across from the middle, up from the bottom
+var bomber_pic := "bomber"
+var bomber_size := 1.0
+var bombers_lost := "All three bombers were lost. Send your wingman after the planes and guns that attack them."
+var roam := false                      ## the formation wanders, so formation is measured from its moving center
+var gunners := false                   ## the friendly bombers shoot back at enemies close to them
+var turrets := false                   ## the extra button is a stick that aims the guns in any direction
+var bombs := false                     ## the extra button drops a bomb ahead of the plane
 var won_text := ""
 var hints: Array[Dictionary] = []
 var waves: Array[Dictionary] = []
@@ -47,7 +56,7 @@ func count(type: String) -> int:
 ## Whether your own bullets can hurt your side, as told on the Mission Objective page: [heading, text]
 func friendly_fire() -> Array[String]:
 	if careful:
-		return ["New rule: friendly fire is on", "Unlike earlier missions, your bullets can hit your own troops here. Three bursts into the Marines and the mission fails."]
+		return ["New rule: friendly fire is on", "Unlike the missions before this one, your bullets can hit your own troops here. Three bursts into the Marines and the mission fails."]
 	return ["Friendly fire is off", "Your bullets can't hurt your own side here."]
 
 

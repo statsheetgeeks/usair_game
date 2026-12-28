@@ -10,11 +10,16 @@ const MISSIONS := [
 	"res://missions/05_pearl_harbor.gd",
 	"res://missions/06_midway.gd",
 	"res://missions/07_guadalcanal.gd",
+	"res://missions/08_black_thursday.gd",
+	"res://missions/09_escort_to_berlin.gd",
+	"res://missions/10_normandy.gd",
+	"res://missions/11_leyte.gd",
 ]
-const CHAPTERS := ["World War I, 1918", "World War II, 1941 to 1942"]
+const CLOSING_AFTER := "res://missions/11_leyte.gd"
+const CHAPTERS := ["World War I, 1918", "World War II, 1941 to 1942", "World War II, 1943 to 1945"]
 const TICK := 1.0 / 60.0
 
-enum State { TITLE, BRIEF, PLAY, PAUSED, LOST, WON }
+enum State { TITLE, BRIEF, PLAY, PAUSED, LOST, WON, CLOSING }
 
 var state := State.TITLE
 var sim: Sim
@@ -25,6 +30,7 @@ var level := 0                   ## the difficulty the player last picked, as a 
 var best: Array = []             ## for each mission, the best score at each difficulty
 var medals: Array = []           ## for each mission and difficulty: [finished, special goal, 1 hit or none]
 var sound_on := true
+var _space := false              ## the space bar is held
 var _just_opened := -1           ## the difficulty the last win unlocked, or -1
 var _finger := -1                ## the finger flying the plane
 var _action_finger := -1         ## the finger on the extra button
@@ -45,7 +51,8 @@ func _ready() -> void:
 	screens.setup(missions, CHAPTERS, tune, sound_on)
 	screens.show_medals(medals)
 	screens.chosen.connect(_on_chosen)
-	screens.next.connect(func() -> void: _on_chosen(current + 1))
+	screens.next.connect(_on_next)
+	screens.closing.connect(func() -> void: _show(State.CLOSING))
 	screens.menu.connect(func() -> void:
 		_show(State.TITLE))
 	screens.replay.connect(_on_replay)
@@ -103,6 +110,8 @@ func _on_level_chosen(l: int) -> void:
 func _physics_process(_dt: float) -> void:
 	if state == State.PLAY:
 		sim.steer = _keys()
+		if _space and sim.mission.turrets:
+			_aim_nearest()
 		sim.step(TICK)
 		screens.update_hud(sim)
 	elif state == State.TITLE or state == State.BRIEF:
@@ -128,11 +137,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag:
 		if event.index == _finger and state == State.PLAY:
 			sim.drag(event.relative)
+		elif event.index == _action_finger and state == State.PLAY and sim.mission.turrets:
+			_push_stick(event.position)
 	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_P, KEY_ESCAPE]:
 		_toggle_pause()
 	elif event is InputEventKey and not event.echo and event.physical_keycode == KEY_SPACE and state == State.PLAY:
 		sim.press(event.pressed)
 		screens.press_action(event.pressed)
+		_space = event.pressed
 		if event.pressed and sim.wingman:
 			_order_nearest()
 
@@ -144,6 +156,8 @@ func _touch(finger: int, at: Vector2) -> void:
 		_action_finger = finger
 		sim.press(true)
 		screens.press_action(true)
+		if sim.mission.turrets:
+			_push_stick(at)
 		return
 	_taps[finger] = [at, Time.get_ticks_msec()]
 	if _finger == -1:
@@ -155,6 +169,7 @@ func _release(finger: int, at: Vector2) -> void:
 		_action_finger = -1
 		sim.press(false)
 		screens.press_action(false)
+		screens.push(Vector2.ZERO)
 	if finger == _finger:
 		_finger = -1
 	# A quick touch that didn't slide is a tap, which gives the wingman a target
@@ -163,6 +178,25 @@ func _release(finger: int, at: Vector2) -> void:
 		if Time.get_ticks_msec() - start[1] < 300 and at.distance_to(start[0]) < 14.0:
 			sim.order(start[0].x - view.position.x, start[0].y)
 	_taps.erase(finger)
+
+
+## Point the turrets the way the finger is from the middle of the stick.
+func _push_stick(at: Vector2) -> void:
+	var way: Vector2 = (at - screens.action_area().get_center()) / 34.0
+	if way.length() > 0.25:
+		sim.aim(way)
+		screens.push(way.limit_length(1.0))
+
+
+## With a keyboard, the turrets follow the nearest enemy while the space bar is held.
+func _aim_nearest() -> void:
+	var here := Vector2(sim.p.x, sim.p.y)
+	var way := Vector2.ZERO
+	for f in sim.foes:
+		var to := Vector2(f.x, f.y) - here
+		if way == Vector2.ZERO or to.length() < way.length():
+			way = to
+	sim.aim(way)
 
 
 func _order_nearest() -> void:
@@ -182,7 +216,7 @@ func _notification(what: int) -> void:
 		NOTIFICATION_WM_GO_BACK_REQUEST:   # Android's back button or swipe
 			if state == State.TITLE:
 				get_tree().quit()
-			elif state in [State.BRIEF, State.LOST, State.WON]:
+			elif state in [State.BRIEF, State.LOST, State.WON, State.CLOSING]:
 				screens.menu.emit()
 			else:
 				_toggle_pause()
@@ -208,6 +242,8 @@ func _show(s: State) -> void:
 	_finger = -1
 	_action_finger = -1
 	_taps.clear()
+	_space = false
+	screens.push(Vector2.ZERO)
 	sim.action = false
 	if s == State.TITLE:
 		sim.reset()
@@ -239,6 +275,14 @@ func _fit() -> void:
 func _on_chosen(i: int) -> void:
 	_choose(i)
 	_show(State.BRIEF)
+
+
+## After Leyte comes the page that closes chapter 3, and otherwise the next mission.
+func _on_next() -> void:
+	if MISSIONS[current] == CLOSING_AFTER:
+		_show(State.CLOSING)
+	else:
+		_on_chosen(current + 1)
 
 
 ## Back to the Mission Objective page after a win, set to the difficulty just unlocked if there is one.
@@ -279,8 +323,9 @@ func _on_won() -> void:
 	_just_opened = were_open if open_levels(current) > were_open else -1
 	_save()
 	screens.show_medals(medals)
-	screens.fill_won(sim, best[current][l], record, current == missions.size() - 1,
-		Sim.LEVELS[_just_opened].name if _just_opened >= 0 else "")
+	screens.fill_won(sim, best[current][l], record, current == missions.size() - 1 and MISSIONS[current] != CLOSING_AFTER,
+		Sim.LEVELS[_just_opened].name if _just_opened >= 0 else "",
+		"Continue" if MISSIONS[current] == CLOSING_AFTER else "Next mission")
 	_show(State.WON)
 
 

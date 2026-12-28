@@ -64,13 +64,17 @@ const ART = (() => {
       c.strokeStyle = 'rgba(0,0,0,.22)'; c.lineWidth = .8; [.3, .55, .8].forEach(k => [-1, 1].forEach(q => { c.beginPath(); c.moveTo(q * sp * k, y - d); c.lineTo(q * sp * k, y + d); c.stroke(); })); c.restore();
     };
     if (o.gear) [-1, 1].forEach(q => { rr(c, q * s * .36 - 3, -15, 6, 17, 3, line); rr(c, q * s * .36 - 2, -14, 4, 15, 2, o.body); });
-    wing(L * .76, s * .36, ch * .55, .3);
+    if (o.booms) {   // two tail booms joined by the tailplane, as on the P-38
+      shape([[-19, 21], [19, 21], [19, 27], [-19, 27]], o.wing);
+      o.booms.forEach(x => shape([[x - 4.4, -14], [x, -21, x + 4.4, -14], [x + 3.4, 6], [x + 1.8, 28], [x - 1.8, 28], [x - 3.4, 6]], o.body));
+    } else wing(L * .76, s * .36, ch * .55, .3);
     wing(-3, s, ch, .32);
+    if (o.booms) o.booms.forEach(x => { shape([[x - 4.4, -13], [x, -21, x + 4.4, -13], [x + 3.8, 5], [x - 3.8, 5]], o.body); c.fillStyle = o.nose; c.fillRect(x - 3.6, -16, 7.2, 3.4); });
     o.engines.filter(x => x).forEach(x => { shape([[x - 5, -ch - 3], [x, -ch - 8, x + 5, -ch - 3], [x + 4, ch * .55], [x, ch * .8, x - 4, ch * .55]], o.body); c.fillStyle = o.nose; c.fillRect(x - 4.2, -ch - 4.2, 8.4, 3.6); });
     const w = o.wide || 5.4;
     shape([[-w * .7, -L + 3], [0, -L - 4, w * .7, -L + 3], [w * 1.15, -4, w * .85, 8], [1.5, L * .9], [-1.5, L * .9], [-w * .85, 8], [-w * 1.15, -4, -w * .7, -L + 3]], o.body);
     c.save(); c.clip(); c.fillStyle = 'rgba(255,255,255,.22)'; c.fillRect(-w, -L - 4, w * .7, L * 2); c.fillStyle = o.nose; c.fillRect(-w - 2, -L - 4, w * 2 + 4, o.engines[0] === 0 ? 8 : 5); c.restore();
-    c.fillStyle = line; c.fillRect(-1, L * .58, 2, L * .36); c.fillStyle = o.tail; c.fillRect(-.7, L * .62, 1.4, L * .28);
+    if (!o.booms) c.fillStyle = line, c.fillRect(-1, L * .58, 2, L * .36); if (!o.booms) c.fillStyle = o.tail, c.fillRect(-.7, L * .62, 1.4, L * .28);
     const g = o.glass || 11; rr(c, -3.1, -5, 6.2, g, 3, '#14202a'); rr(c, -2.2, -4, 4.4, g - 2, 2, '#7fb2c9'); c.fillStyle = 'rgba(255,255,255,.65)'; c.fillRect(-1.5, -3.4, 1.2, g - 4); c.fillStyle = '#22313c'; c.fillRect(-2.2, g * .3 - 4, 4.4, .9);
     if (o.gunner) { ell(c, 0, g + 1, 3, 3, '#14202a'); c.fillStyle = '#111'; c.fillRect(-.8, g + 1, 1.6, 8); }
   }
@@ -82,6 +86,12 @@ const ART = (() => {
   const turret = (c, y, up, k = 1) => { c.fillStyle = '#20282c'; [-3, 0, 3].forEach(x => c.fillRect(x * k - .8, up ? y - 17 * k : y, 1.6, 17 * k)); rr(c, -7 * k, y - 6 * k, 14 * k, 12 * k, 3, '#20282c'); rr(c, -6 * k, y - 5 * k, 12 * k, 10 * k, 2.5, '#8c979c'); rr(c, -6 * k, y - 5 * k, 12 * k, 4 * k, 2, '#a7b1b5'); };
   const US = { generic: { mark: own }, historic: { mark: (c, x, y) => { ell(c, x, y, 5.6, 5.6, '#1f3f73'); c.fillStyle = '#fff'; c.beginPath(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, q = i % 2 ? 2 : 5.2; c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } c.fill(); } } };
   const JAPAN = { generic: { mark: foe }, historic: { mark: (c, x, y) => ell(c, x, y, 5.2, 5.2, '#c0272d') } };
+  const GERMAN = { generic: { mark: foe }, historic: { mark: cross } };
+  // Black and white stripes painted on Allied planes for the Normandy landings
+  const bands = c => [0, 1, 2, 3, 4].forEach(i => { c.fillStyle = i % 2 ? '#1c1c1c' : '#f3f1ea'; [-1, 1].forEach(q => c.fillRect(q * (11 + i * 2.2) - 1.1, -9, 2.2, 14)); });
+  const STRIPED = { generic: { mark: own }, historic: { mark: (c, x, y) => { if (x < 0) bands(c); US.historic.mark(c, x, y); } } };
+  // Gun turrets along a bomber's back
+  const turretDots = (c, ys) => { if (layer === 'base') ys.forEach(y => { ell(c, 0, y, 3.6, 3.6, '#14202a'); ell(c, 0, y, 2.5, 2.5, '#7fb2c9'); }); };
   const balloonMark = c => {
     if (layer === 'historic') { c.translate(0, -8); c.scale(2.2, 2.2); cross(c, 0, 0); return; }
     c.beginPath(); c.ellipse(0, -4, 25, 53, 0, 0, 7); c.clip(); c.fillStyle = '#c4342a'; c.fillRect(-30, -16, 60, 11);
@@ -113,6 +123,18 @@ const ART = (() => {
     zero: sprite(66, 60, c => monoplane(c, { span: 28, chord: 12, len: 20, engines: [0], wing: '#b9bfae', body: '#cdd2c1', nose: '#23272b', tail: '#8f9686', marks: JAPAN, glass: 13 })),
     val: sprite(80, 68, c => monoplane(c, { span: 34, chord: 14, len: 23, engines: [0], wing: '#a3a893', body: '#b9bda9', nose: '#23272b', tail: '#c4452f', marks: JAPAN, gear: true, glass: 15 })),
     kate: sprite(90, 72, c => { c.scale(1.08, 1.08); monoplane(c, { span: 38, chord: 14, len: 25, engines: [0], wing: '#5f7050', body: '#71825f', nose: '#23272b', tail: '#4c5a40', marks: JAPAN, gunner: true, glass: 16 }); }),
+    b17: sprite(104, 88, c => { c.scale(1.06, 1.06); monoplane(c, { span: 45, chord: 14, len: 33, wide: 6.2, engines: [-28, -14.5, 14.5, 28], wing: '#6f7550', body: '#80865c', nose: '#b9cbd2', tail: '#5d613b', marks: US }); turretDots(c, [-15, 14, 27]); }),
+    p51: sprite(74, 68, c => monoplane(c, { span: 31, chord: 13, len: 25, engines: [0], wing: '#b3bcc0', body: '#ccd4d7', nose: '#2563a8', tail: '#97a2a7', marks: US, glass: 10 })),
+    p47: sprite(82, 74, c => { c.scale(1.06, 1.06); monoplane(c, { span: 34, chord: 16, len: 26, wide: 7.4, engines: [0], wing: '#6b7350', body: '#7e865f', nose: '#f1ead2', tail: '#575d3d', marks: STRIPED, glass: 11 }); }),
+    p38: sprite(88, 70, c => monoplane(c, { span: 39, chord: 12, len: 14, wide: 4.6, engines: [], booms: [-13, 13], wing: '#a9b3b7', body: '#c4cdd1', nose: '#2563a8', tail: '#8f9a9f', marks: US, glass: 9 })),
+    bf109: sprite(64, 60, c => monoplane(c, { span: 27, chord: 11, len: 22, engines: [0], wing: '#7b8790', body: '#93a0a8', nose: '#d9a83a', tail: '#5c676f', marks: GERMAN, glass: 9 })),
+    fw190: sprite(66, 62, c => monoplane(c, { span: 28, chord: 13, len: 22, wide: 6.6, engines: [0], wing: '#6d7466', body: '#858d7c', nose: '#c4452f', tail: '#525849', marks: GERMAN, glass: 9 })),
+    me110: sprite(92, 72, c => { c.scale(1.08, 1.08); monoplane(c, { span: 39, chord: 13, len: 27, engines: [-14, 14], wing: '#68737b', body: '#808c94', nose: '#2c3236', tail: '#4e585f', marks: GERMAN, gunner: true, glass: 15 }); }),
+    bunker: sprite(68, 60, c => { ell(c, 2, 4, 31, 25, 'rgba(20,25,10,.45)'); rr(c, -28, -22, 56, 42, 10, '#23261f'); rr(c, -26, -20, 52, 38, 9, '#8f9284'); rr(c, -26, -20, 52, 15, 9, '#a9ac9d'); rr(c, -15, 5, 30, 8, 3, '#1c1d18'); [[-18, -10], [16, -12], [4, -6]].forEach(([x, y]) => ell(c, x, y, 5, 3, '#6d7a4c')); }),
+    bridge: sprite(130, 64, c => { c.fillStyle = 'rgba(15,20,20,.35)'; c.fillRect(-58, 0, 120, 24); c.fillStyle = '#23261f'; c.fillRect(-62, -15, 124, 30); c.fillStyle = '#9c9483'; c.fillRect(-62, -13, 124, 26); c.fillStyle = '#6f6a5d'; c.fillRect(-62, -8, 124, 16); c.fillStyle = '#c9c2b0'; for (let x = -56; x < 60; x += 14) { c.fillRect(x, -13, 3, 5); c.fillRect(x, 8, 3, 5); } [-30, 30].forEach(x => { rr(c, x - 6, -21, 12, 42, 3, '#23261f'); rr(c, x - 4.5, -19.5, 9, 39, 2, '#857e6e'); }); c.fillStyle = '#6f6a5d'; c.fillRect(-62, -8, 124, 16); }),
+    // Trucks drive down the screen, so the cab is at the bottom
+    truck: sprite(34, 52, c => { ell(c, 3, 4, 11, 19, 'rgba(20,25,10,.4)'); c.rotate(Math.PI); rr(c, -9.5, -20, 19, 40, 3, '#1d1a16'); rr(c, -8, -8, 16, 26.5, 2, '#77765a'); c.strokeStyle = 'rgba(20,20,10,.4)'; c.lineWidth = 1; [-2, 5, 12].forEach(y => { c.beginPath(); c.moveTo(-8, y); c.lineTo(8, y); c.stroke(); }); rr(c, -7.5, -18.5, 15, 9, 2, '#5b5d47'); rr(c, -6, -13, 12, 3, 1, '#8fb0bb'); }),
+    bomb: sprite(16, 34, c => { c.fillStyle = '#1d1a16'; c.fillRect(-6, 9, 12, 5); rr(c, -5, -14, 10, 25, 5, '#1d1a16'); rr(c, -3.8, -12.8, 7.6, 22.5, 3.8, '#6d7560'); c.fillStyle = '#d9a83a'; c.fillRect(-3.8, -7, 7.6, 2); }),
     ship: sprite(76, 214, c => { hull(c, 48, 200, '#a58f68', '#79868c'); rr(c, -13, -26, 26, 56, 4, '#20282c'); rr(c, -12, -25, 24, 54, 3, '#7d898e'); rr(c, -8, -18, 16, 14, 3, '#a7b1b5'); ell(c, 0, 8, 6, 7, '#20282c'); ell(c, 0, 24, 5, 6, '#20282c'); turret(c, -62, true); turret(c, -40, true); turret(c, 46, false); turret(c, 68, false); [-1, 1].forEach(q => [-14, 2, 18].forEach(y => rr(c, q * 17 - 3, y, 6, 6, 2, '#59656a'))); }),
     destroyer: sprite(48, 158, c => { hull(c, 28, 146, '#6d6a62', '#525c60'); rr(c, -7, -26, 14, 22, 3, '#20282c'); rr(c, -6, -25, 12, 20, 2, '#89949a'); ell(c, 0, 8, 4, 6, '#20282c'); ell(c, 0, 24, 4, 6, '#20282c'); turret(c, -44, true, .7); turret(c, 40, false, .7); turret(c, 54, false, .7); }),
     carrier: sprite(104, 268, c => { hull(c, 62, 256, '#3c464a', '#525c60'); rr(c, -29, -112, 58, 226, 6, '#1d1a16'); rr(c, -27.5, -110.5, 55, 223, 5, '#b18f5b'); c.strokeStyle = 'rgba(70,45,15,.3)'; c.lineWidth = .8; for (let y = -106; y < 112; y += 6) { c.beginPath(); c.moveTo(-27, y); c.lineTo(27, y); c.stroke(); } c.fillStyle = '#f1ead2'; c.fillRect(-1, -100, 2, 200); [-60, 6, 66].forEach(y => { c.strokeStyle = '#4c3a20'; c.lineWidth = 1.4; c.strokeRect(-12, y, 24, 22); }); rr(c, 21, -24, 15, 34, 3, '#20282c'); rr(c, 22.5, -22.5, 12, 31, 2, '#89949a'); ell(c, 29, 18, 5, 6, '#20282c'); }),
@@ -154,6 +176,33 @@ const ART = (() => {
     pacific: { seed: 540, from: 2, last: 9, base: ['#2f7396', '#2f7396'], kind: 'sea', mud: () => 0 },
     ridge: { seed: 640, from: 2, last: 9, base: ['#3f6130', '#3f6130'], kind: 'ridge', mud: () => 0 }
   });
+  // Germany from high up: small fields, dark woods and a winding river
+  const HIGH = ['#8f9a55', '#a59a5a', '#7a8d4c', '#b0925a', '#6c8047'], LATE = ['#8b8a62', '#9c9474', '#7a8260', '#a08d6c', '#6f7a5c'], HEDGED = ['#7fa04a', '#93ad55', '#6d9145', '#a6b160', '#84a24e'];
+  Object.assign(LANDS, {
+    schweinfurt: { seed: 740, from: 2, last: 9, base: ['#7f8a4c', '#7f8a4c'], kind: 'high', fields: HIGH, mud: () => 0 },
+    berlin: { seed: 840, from: 2, last: 9, base: ['#7c7e5a', '#7c7e5a'], kind: 'high', fields: LATE, lakes: true, mud: () => 0 },
+    normandy: { seed: 940, from: 2, last: 9, base: ['#5f8140', '#5f8140'], kind: 'bocage', fields: HEDGED, mud: () => 0 },
+    gulf: { seed: 1040, from: 2, last: 9, base: ['#2f8099', '#2f8099'], kind: 'sea', islets: true, mud: () => 0 }
+  });
+  const winding = y => 110 + 60 * wave(y, 8) + 26 * wave(y, 2);
+  const lane = y => 180 + 26 * wave(y, 4);
+  // The Normandy beach: sea behind the start, then sand, then hedgerows
+  const BEACH = 300;
+  function europeFeatures(land, r, y0) {
+    const out = [], spot = () => [r() * W, y0 + r() * TH], high = land.kind === 'high';
+    const w = high ? 60 : 88, h = high ? 40 : 80, clear = (x, y, gap) => high ? Math.abs(x - winding(y)) > gap : Math.abs(x - lane(y)) > gap && y > BEACH + 60;
+    for (let k = 0; k * h < TH; k++) for (let q = -1; q * w < W; q++) {
+      const x = q * w + (k % 2) * w * .4, y = y0 + k * h; if (!high && y < BEACH + 40) continue;
+      out.push({ z: 0, k: 'field', x: x + 1.5, y: y + 1.5, c: land.fields[r() * 5 | 0], a: r() * 3.1, m: 0, w: w - 3, h: h - 3 });
+      if (!high) for (let t = 0; t < 9; t++) { const e = t < 5 ? [x + t * w / 5, y] : [x, y + (t - 4) * h / 5]; if (clear(e[0], e[1], 26) && r() < .86) out.push({ z: 4, k: 'tree', x: e[0] + r() * 5, y: e[1] + r() * 5, r: 6 + r() * 4, c: WOODS[r() < .7 ? 0 : 4] }); }
+    }
+    if (high) for (let g = 0; g < 4; g++) { const [x, y] = spot(); for (let t = 0; t < 16; t++) { const a = x + (r() - .5) * 90, b = y + (r() - .5) * 60; if (clear(a, b, 24)) out.push({ z: 4, k: 'tree', x: a, y: b, r: 4 + r() * 4, c: WOODS[r() < .6 ? 4 : 0] }); } }
+    if (high) for (let g = 0; g < 2; g++) { const [x, y] = spot(); for (let t = 0; t < 7; t++) { const a = x + (r() - .5) * 62, b = y + (r() - .5) * 46; if (clear(a, b, 24)) out.push({ z: 5, k: 'house', x: a, y: b, a: r() * 3, w: 9 + r() * 5, s: .5 }); } }
+    if (land.lakes && r() < .5) { const [x, y] = spot(); if (Math.abs(x - winding(y)) > 80) out.push({ z: 1, k: 'lake', x, y, r: 34 + r() * 20 }); }
+    if (!high && y0 > BEACH) for (let g = 0; g < 2; g++) { const [x, y] = spot(); if (clear(x, y, 40)) out.push({ z: 5, k: 'house', x, y, a: (r() - .5) * .5, w: 18 + r() * 8 }); }
+    if (!high) for (let g = 0; g < 7; g++) { const [x, y] = spot(); if (clear(x, y, 20) || y > BEACH - 90 && y < BEACH + 40) out.push({ z: 2, k: 'crater', x, y, r: 5 + r() * 8, wet: false }); }
+    return out;
+  }
   const spine = y => 180 + 44 * wave(y, 4) + 16 * wave(y, 2);
   function pacificFeatures(land, r, y0) {
     const out = [], spot = () => [r() * W, y0 + r() * TH];
@@ -163,6 +212,7 @@ const ART = (() => {
       for (let k = 0; k < 34; k++) { const [x, y] = spot(); if (x < coast(y) - 16) out.push({ z: 4, k: 'tree', x, y, r: 6 + r() * 6, c: PALMS[r() * 3 | 0] }); }
       for (let h = 0; h < 3; h++) out.push({ z: 5, k: 'house', x: 24 + r() * 96, y: y0 + 120 + r() * 240, a: (r() - .5) * .4, w: 18 + r() * 10 });
     }
+    if (land.islets && r() < .6) out.push({ z: 2, k: 'islet', x: 30 + r() * 90, y: y0 + 120 + r() * 240, r: 26 + r() * 22 });
     if (land.kind === 'ridge') {
       for (let k = 0; k < 150; k++) { const [x, y] = spot(); if (Math.abs(x - spine(y)) > 74 + r() * 14) out.push({ z: 4, k: 'tree', x, y, r: 8 + r() * 9, c: PALMS[r() * 3 | 0] }); }
       for (let k = 0; k < 16; k++) { const [x, y] = spot(); if (Math.abs(x - spine(y)) < 90) out.push({ z: 2, k: 'crater', x, y, r: 5 + r() * 9, wet: false }); }
@@ -173,6 +223,7 @@ const ART = (() => {
   function features(land, i) {
     const mud = land.mud, n = land.last - land.from + 1, src = i > land.last ? land.from + (i - land.from) % n : i;
     const r = rng(src + land.seed), out = [], y0 = i * TH;
+    if (land.kind === 'high' || land.kind === 'bocage') return europeFeatures(land, r, y0);
     if (land.kind) return pacificFeatures(land, r, y0);
     if (land.woods) {
       for (let k = 0; k < land.woods; k++) { const x = r() * W, y = y0 + r() * TH, c = WOODS[r() * WOODS.length | 0]; if (Math.abs(x - bed(y)) > 26) out.push({ z: 4, k: 'tree', x, y, r: 9 + r() * 10, c }); }
@@ -194,9 +245,11 @@ const ART = (() => {
     if (f.k === 'field') { c.save(); c.globalAlpha = 1 - f.m * .8; rr(c, f.x, y - f.h, f.w, f.h, 3, f.c); c.clip(); c.translate(f.x + f.w / 2, y - f.h / 2); c.rotate(f.a); c.strokeStyle = 'rgba(40,50,10,.16)'; c.lineWidth = 2; for (let i = -80; i < 80; i += 7) { c.beginPath(); c.moveTo(i, -80); c.lineTo(i, 80); c.stroke(); } c.restore(); }
     else if (f.k === 'crater') { ell(c, f.x, y, f.r, f.r * .88, 'rgba(190,160,112,.55)'); ell(c, f.x + f.r * .08, y + f.r * .08, f.r * .8, f.r * .68, '#4f3d28'); ell(c, f.x + f.r * .16, y + f.r * .16, f.r * .56, f.r * .46, f.wet ? '#5f7780' : '#3b2d1d'); }
     else if (f.k === 'tree') { ell(c, f.x + 5, y + 7, f.r, f.r * .9, 'rgba(20,30,10,.35)'); ell(c, f.x, y, f.r, f.r * .95, f.c[0]); ell(c, f.x - f.r * .25, y - f.r * .28, f.r * .62, f.r * .56, f.c[1]); }
+    else if (f.k === 'lake') { ell(c, f.x, y, f.r * 1.08, f.r * .72, '#5f6a48'); ell(c, f.x, y, f.r, f.r * .64, '#56798a'); ell(c, f.x - 4, y - 3, f.r * .7, f.r * .4, '#648a9b'); }
+    else if (f.k === 'islet') { [[1.5, .24], [1.25, .4]].forEach(([k, a]) => ell(c, f.x, y, f.r * k, f.r * k * .8, `rgba(120,205,205,${a})`)); ell(c, f.x, y, f.r, f.r * .78, '#d9c890'); ell(c, f.x, y, f.r * .82, f.r * .6, '#6d9145'); [[-.3, -.2], [.3, .1], [-.05, .25], [.1, -.3]].forEach(([p, q]) => { ell(c, f.x + p * f.r + 2, y + q * f.r + 3, f.r * .26, f.r * .24, 'rgba(20,30,10,.35)'); ell(c, f.x + p * f.r, y + q * f.r, f.r * .26, f.r * .24, '#37632f'); }); }
     else if (f.k === 'crest') { c.strokeStyle = `rgba(225,242,248,${f.a})`; c.lineWidth = 1.6; c.lineCap = 'round'; c.beginPath(); c.moveTo(f.x - f.w / 2, y); c.quadraticCurveTo(f.x, y - 4, f.x + f.w / 2, y); c.stroke(); }
     else if (f.k === 'river') { const run = (w, col) => { c.lineWidth = w; c.strokeStyle = col; c.beginPath(); for (let x = -20; x <= W + 20; x += 10) c.lineTo(x, y + Math.sin(x / 70 + f.s) * 20); c.stroke(); }; run(92, '#6f6a3c'); run(80, '#4d7486'); run(56, '#5f8a9b'); c.fillStyle = '#3a2f22'; c.fillRect(236, y - 62, 26, 124); c.fillStyle = '#a89a80'; c.fillRect(239, y - 62, 20, 124); }
-    else if (f.k === 'house') { c.save(); c.translate(f.x, y); c.rotate(f.a); c.fillStyle = 'rgba(20,20,10,.35)'; c.fillRect(-f.w / 2 + 6, -7, f.w, 24); if (f.ruin) { c.fillStyle = '#8d8069'; c.fillRect(-f.w / 2, -11, f.w, 22); c.fillStyle = '#4a3d2e'; c.fillRect(-f.w / 2 + 3, -8, f.w - 9, 14); } else { c.fillStyle = '#b5553a'; c.fillRect(-f.w / 2, -11, f.w, 11); c.fillStyle = '#8b3b28'; c.fillRect(-f.w / 2, 0, f.w, 11); c.fillStyle = '#d98a68'; c.fillRect(-f.w / 2, -1, f.w, 1.5); } c.restore(); }
+    else if (f.k === 'house') { c.save(); c.translate(f.x, y); c.rotate(f.a); if (f.s) c.scale(1, f.s); c.fillStyle = 'rgba(20,20,10,.35)'; c.fillRect(-f.w / 2 + 6, -7, f.w, 24); if (f.ruin) { c.fillStyle = '#8d8069'; c.fillRect(-f.w / 2, -11, f.w, 22); c.fillStyle = '#4a3d2e'; c.fillRect(-f.w / 2 + 3, -8, f.w - 9, 14); } else { c.fillStyle = '#b5553a'; c.fillRect(-f.w / 2, -11, f.w, 11); c.fillStyle = '#8b3b28'; c.fillRect(-f.w / 2, 0, f.w, 11); c.fillStyle = '#d98a68'; c.fillRect(-f.w / 2, -1, f.w, 1.5); } c.restore(); }
     else { const zig = o => { c.beginPath(); for (let x = -20, n = 0; x <= W + 20; x += 24, n++) c.lineTo(x, y + o + (n % 2 ? 9 : -9) + Math.sin(x / 60 + f.s) * 16); c.stroke(); }; c.lineJoin = 'round';
       if (f.k === 'trench') { c.lineWidth = 17; c.strokeStyle = '#a88d5f'; zig(0); c.lineWidth = 10; c.strokeStyle = '#33271a'; zig(1); c.lineWidth = 3; c.strokeStyle = '#6b5434'; zig(3); }
       else { c.lineWidth = 1.2; c.strokeStyle = 'rgba(35,28,20,.75)'; zig(0); zig(5); c.setLineDash([2, 7]); c.lineWidth = 6; zig(2); c.setLineDash([]); } }
@@ -208,11 +261,18 @@ const ART = (() => {
     c.translate(0, (i + 1) * TH);                       // tile covers world y from i*TH up to (i+1)*TH
     if (land.stream) for (const [w, col] of [[30, '#6d6338'], [20, '#4b6f78'], [12, '#6a949c']]) { c.lineWidth = w; c.lineJoin = 'round'; c.strokeStyle = col; c.beginPath(); for (let y = i * TH - 40; y <= (i + 1) * TH + 40; y += 10) c.lineTo(bed(y), -y); c.stroke(); }
     const band = (left, right, col) => { c.fillStyle = col; c.beginPath(); for (let y = i * TH - 40; y <= (i + 1) * TH + 40; y += 8) c.lineTo(left(y), -y); for (let y = (i + 1) * TH + 40; y >= i * TH - 40; y -= 8) c.lineTo(right(y), -y); c.fill(); };
-    const edge = () => W + 20;
+    const edge = () => W + 20, over = [];   // over: rivers and roads, painted after the fields
     if (land.kind === 'coast') [[-10, '#d9c890'], [2, '#6fb3b4'], [16, '#3f8ea3'], [34, '#2f7a96']].forEach(([d, col]) => band(y => coast(y) + d, edge, col));
     if (land.kind === 'ridge') [[82, '#5b7a37'], [66, '#8c9a4d'], [44, '#a3a857']].forEach(([d, col]) => band(y => spine(y) - d, y => spine(y) + d, col));
-    [...features(land, i - 1), ...features(land, i), ...features(land, i + 1)].sort((a, b) => a.z - b.z).forEach(f => paint(c, f));
+    if (land.kind === 'high') [[15, '#66703f'], [11, '#4d7486'], [6, '#5f8a9b']].forEach(([d, col]) => over.push(() => band(y => winding(y) - d, y => winding(y) + d, col)));
+    if (land.kind === 'bocage') {
+      [[13, '#b7a271'], [9, '#cbb787']].forEach(([d, col]) => over.push(() => band(y => lane(y) - d, y => lane(y) + d, col)));
+      const shore = (y0, col) => over.push(() => { c.fillStyle = col; c.beginPath(); for (let x = -10; x <= W + 10; x += 10) c.lineTo(x, -(y0 + 7 * Math.sin(x / 38))); c.lineTo(W + 10, 900); c.lineTo(-10, 900); c.fill(); });
+      if (i * TH < BEACH + 60) { shore(BEACH + 40, '#b9b27a'); shore(BEACH + 26, '#dccb95'); shore(BEACH - 90, '#8fc0bd'); shore(BEACH - 108, '#4f93a3'); shore(BEACH - 134, '#397d95'); }
+    }
+    let ground = over.length > 0;
+    [...features(land, i - 1), ...features(land, i), ...features(land, i + 1)].sort((a, b) => a.z - b.z).forEach(f => { if (ground && f.z >= 2) { over.forEach(d => d()); ground = false; } paint(c, f); });
     return cv;
   }
-  return { sprites, tile, MARKED: ['player', 'wingman', 'dh4', 'bomber', 'p40', 'p400', 'b26', 'zero', 'val', 'kate', 'scout', 'twoseater', 'ace', 'balloon'], LANDS };
+  return { sprites, tile, MARKED: ['player', 'wingman', 'dh4', 'bomber', 'p40', 'p400', 'b26', 'b17', 'p51', 'p47', 'p38', 'bf109', 'fw190', 'me110', 'zero', 'val', 'kate', 'scout', 'twoseater', 'ace', 'balloon'], LANDS };
 })();
