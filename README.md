@@ -2,7 +2,7 @@
 
 A vertical scrolling plane shooter for phones, made with [Godot](https://godotengine.org) 4.8. Android comes first and iPhone later.
 
-Chapters 1 to 5 and one bonus mission are playable from start to finish.
+Chapters 1 to 6 and one bonus mission are playable from start to finish.
 
 **Chapter 1: World War I, 1918**
 
@@ -53,6 +53,15 @@ The chapter ends with a page about Hiroshima and Nagasaki. There is nothing to p
 | 1. Over Russia | No guns. Stay above each site to photograph it, and out of the sweeping radar beams |
 | 2. Cuban Missile Crisis | Fast and low. Press **PHOTO** when a missile site is in the frame |
 | 3. Blackbird | Hold **FASTER** to reach each test speed, while speed heats the engines and stiffens the steering |
+
+**Chapter 6: Vietnam, 1966 to 1972**
+
+| Mission | What's new |
+| --- | --- |
+| 1. Wild Weasels | Fly inside a missile site's ring so its radar comes on, press **FIRE**, then dodge |
+| 2. Rescue Cover | Stay behind a MiG until your missile locks on, and keep MiGs away from a hovering helicopter |
+| 3. Landing Zones | Press **BOMB** to clear trees with one large bomb, then lead the helicopters in |
+| 4. Linebacker II | Hold **CHAFF** to lay a trail that hides the B-52s behind you |
 
 Every mission is open from the start while the game is being tested. A Mission Objective page comes before each one, with the story, what to do, how to fly it, and whether your bullets can hurt your own side.
 

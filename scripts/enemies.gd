@@ -20,6 +20,7 @@ const KIND := {
 	"tank": {"hp": 30, "r": 22.0, "points": 500, "ground": true},
 	"mig": {"hp": 15, "r": 18.0, "points": 700},
 	"radar": {"hp": 1, "r": 20.0, "points": 0, "ground": true, "gun": "radar_gun"},
+	"samsite": {"hp": 20, "r": 36.0, "points": 1500, "ground": true, "armored": true},
 	"storm": {"hp": 1, "r": 30.0, "points": 0},
 	"transport": {"hp": 1, "r": 30.0, "points": 0},
 	"destroyer": {"hp": 34, "r": 26.0, "points": 800, "ground": true},
@@ -29,5 +30,5 @@ const KIND := {
 const BLAME := {
 	"scout": "enemy scouts", "twoseater": "two-seater gunners", "ace": "the ace",
 	"nest": "gun nests", "flak": "artillery", "ram": "collisions", "val": "dive bombers", "bomb": "falling bombs",
-	"destroyer": "destroyers", "diver": "diving planes", "bunker": "strongpoints", "carrier": "the carrier's guns", "tank": "tanks", "sam": "missiles", "heat": "overheated engines", "mig": "MiGs on your tail", "balloon": "the guns around the balloons",
+	"destroyer": "destroyers", "diver": "diving planes", "bunker": "strongpoints", "carrier": "the carrier's guns", "tank": "tanks", "sam": "missiles", "seeker": "guided missiles", "decoy": "missiles", "heat": "overheated engines", "mig": "MiGs on your tail", "balloon": "the guns around the balloons",
 }

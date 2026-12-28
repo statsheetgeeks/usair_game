@@ -52,6 +52,19 @@ func _fly(path: String, level: Dictionary) -> void:
 	if sim.mission.goal != "squads" or sim.mission.careful:
 		_expect(sim.mission.medal(sim)[0], "the special medal can be earned: " + sim.mission.medal(sim)[1])
 
+	# Someone who misses everything until the last gate still gets as many tries as it takes
+	if m.missiles == "shrike" or m.helicopters:
+		sim.start_over()
+		ended[0] = ""
+		ticks = 0
+		while ended[0] == "" and ticks < 60 * 600:
+			sim.p.safe = 10.0
+			if not sim.gate.is_empty():
+				_pilot(sim, ticks)
+			sim.step(TICK)
+			ticks += 1
+		_expect(ended[0] == "won" and sim.progress()[0] >= m.supplies_needed, "a slow start can still be made up (%d of %d)" % sim.progress())
+
 	# Three hits and the plane is down, and never sooner
 	sim.start_over()
 	ended[0] = ""
@@ -108,6 +121,14 @@ func _fly(path: String, level: Dictionary) -> void:
 		_check_frame(sim)
 	if m.throttle:
 		_check_throttle(sim)
+	if m.missiles:
+		_check_missiles(sim)
+	if m.hoist:
+		_check_hoist(sim)
+	if m.helicopters:
+		_check_helicopters(sim)
+	if m.chaff:
+		_check_chaff(sim)
 
 	# Upgrades and repairs never go past their limits
 	for kind: String in ["repair", "crate"]:
@@ -137,6 +158,119 @@ func _check_cargo(sim: Sim) -> void:
 			sim.elapsed += TICK
 			sim._step_supplies(TICK)
 		_expect(k.fed, "a load lands in the circle with a wind of %d" % roundi(sim.gust()))
+	sim.start_over()
+
+
+## A site can only be hit while its radar is on, a plane only once it is locked on, and both kinds of
+## missile fired at you can be dodged.
+func _check_missiles(sim: Sim) -> void:
+	sim.reset()
+	sim._place(180.0, 600.0)
+	sim.press(true)
+	sim.press(false)
+	_expect(sim.seekers.is_empty(), "no missile without a target")
+	if sim.mission.missiles == "shrike":
+		sim._make({"type": "samsite", "x": 180.0}, 0)
+		var f := sim.foes[0]
+		f.y = 600.0 - Sim.BAIT_RANGE - 20.0
+		for i in 120:
+			sim._bait(f, TICK)
+		_expect(f.left == 0.0, "a site stays dark outside its ring")
+		f.y = 480.0
+		for i in 120:
+			sim._bait(f, TICK)
+		_expect(f.left > 0.0 and not sim.seekers.is_empty(), "inside the ring its radar comes on and it fires")
+		sim.seekers.clear()
+	else:
+		sim._make({"type": "scout", "x": 180.0, "strength": 8}, 0)
+		sim.foes[0].y = 300.0
+		for i in 60:
+			sim._lock_on(TICK)
+		_expect(sim.p.lock >= 1.0, "a missile locks on to a plane ahead")
+	sim.press(true)
+	sim.press(false)
+	for i in 120:
+		sim._step_seekers(TICK)
+	_expect(sim.foes[0].gone, "one missile destroys it")
+	for dodge: bool in [false, true]:
+		sim.reset()
+		sim._place(180.0, 600.0)
+		var from := Sim.Foe.new()
+		from.x = 180.0
+		from.y = 250.0
+		sim.p.safe = 0.0
+		sim._launch_at_you(from)
+		for i in 300:
+			if dodge and sim.seekers.size() > 0 and sim.seekers[0].y > 500.0:
+				sim._place(minf(330.0, sim.p.x + 4.0), 600.0)
+			sim._step_seekers(TICK)
+		_expect((sim.p.hp < Sim.HEALTH) != dodge, "a guided missile %s" % ("can be dodged" if dodge else "hits a plane that flies straight on"))
+	sim.start_over()
+
+
+func _check_hoist(sim: Sim) -> void:
+	sim.reset()
+	sim._make({"type": "pocket", "x": 140.0}, 0)
+	sim.next_wave = sim.mission.waves.size()
+	var stopped := false
+	for i in 60 * 30:
+		sim.p.safe = 10.0
+		sim.step(TICK)
+		stopped = stopped or sim.hover == 1.0 and sim.ground_speed == 0.0
+	_expect(stopped and sim.supplied == 1 and sim.hover == 0.0, "the helicopter stops, lifts the crew out and flies on")
+	sim._hit_bomber(sim.bombers[0], 99)
+	_expect(sim.failed != "", "losing the helicopter loses the mission")
+	sim.start_over()
+
+
+func _check_helicopters(sim: Sim) -> void:
+	for follow: bool in [true, false]:
+		sim.reset()
+		sim._make({"type": "pocket", "x": 90.0}, 0)
+		var k := sim.pockets[0]
+		k.y = sim.height * 0.5
+		sim._place(90.0, k.y + 20.0)
+		k.fed = true
+		sim._send_helos()
+		for i in 600:
+			sim._place(90.0 if follow else 330.0, minf(k.y - 98.0, sim.height - 60.0))
+			k.y += 58.0 * TICK
+			sim._step_helos(TICK)
+		_expect(sim.landings == (1 if follow else 0), "helicopters %s" % ("land where you lead them" if follow else "don't land if you fly off"))
+	sim.start_over()
+
+
+func _check_chaff(sim: Sim) -> void:
+	for laid: bool in [true, false]:
+		sim.reset()
+		var e := Sim.Extra.new()
+		e.kind = "danger"
+		e.y = sim.bombers[0].y
+		e.size = 150.0
+		sim.extras.append(e)
+		sim._step_bombers(TICK)
+		if laid:
+			for b in sim.bombers:
+				var c := Sim.Extra.new()
+				c.kind = "chaff"
+				c.x = sim.corridor(b.y)
+				c.y = b.y
+				sim.extras.append(c)
+		for i in 600:
+			sim._step_danger(TICK)
+			sim._step_shells(TICK)
+			sim.shells = sim.shells.filter(func(s: Sim.Shell) -> bool: return not s.gone)
+		var hurt := sim.bombers.any(func(b: Sim.Bomber) -> bool: return b.hp < Sim.BOMBER_HP)
+		_expect(hurt != laid, "bombers %s" % ("are safe inside the chaff" if laid else "are hit without it"))
+	sim.start_over()
+	sim.press(true)
+	for i in 360:
+		sim._lay_chaff(TICK)
+	_expect(sim.p.chaff == 0.0, "a load of chaff runs out")
+	sim.press(false)
+	for i in 450:
+		sim._lay_chaff(TICK)
+	_expect(sim.p.chaff == 1.0, "and refills")
 	sim.start_over()
 
 
@@ -298,7 +432,7 @@ func _pilot(sim: Sim, ticks: int) -> void:
 func _check_markings() -> void:
 	print("markings")
 	for folder in DirAccess.get_directories_at("res://art/markings"):
-		for plane: String in ["player", "wingman", "dh4", "bomber", "p40", "p400", "b26", "b17", "p51", "p47", "p38", "bf109", "fw190", "me110", "zero", "val", "kate", "c54", "c119", "t6", "yak", "f86", "mig15", "f84", "u2", "rf101", "f104", "sr71", "scout", "twoseater", "ace", "balloon"]:
+		for plane: String in ["player", "wingman", "dh4", "bomber", "p40", "p400", "b26", "b17", "p51", "p47", "p38", "bf109", "fw190", "me110", "zero", "val", "kate", "c54", "c119", "t6", "yak", "f86", "mig15", "f84", "u2", "rf101", "f104", "sr71", "f105", "f4", "mig21", "c130", "b52", "scout", "twoseater", "ace", "balloon"]:
 			var mark := "res://art/markings/%s/%s.png" % [folder, plane]
 			var fits: bool = ResourceLoader.exists(mark) and load(mark).get_size() == load("res://art/sprites/%s.png" % plane).get_size()
 			_expect(fits, "%s markings fit the %s" % [folder, plane])

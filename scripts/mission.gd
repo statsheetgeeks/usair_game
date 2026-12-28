@@ -54,6 +54,10 @@ var floor_y := 1.0                     ## how far down the screen the plane may 
 var camera := ""                       ## "auto" takes pictures of what is right below; "button" uses the extra button
 var radar := false                     ## radar beams can spot the plane, and then missiles come up
 var throttle := false                  ## holding the extra button speeds the plane up, which heats the engines
+var missiles := ""                     ## the extra button fires these: "shrike" homes on radars, "sparrow" on planes
+var chaff := false                     ## holding the extra button lays a trail that hides the bombers behind you
+var helicopters := false               ## the big bomb opens landing zones, and helicopters follow you to them
+var hoist := false                     ## the flight stops over each type = "pocket" while the helicopter lifts a crew out
 var level_notes: Array[String] = []    ## what each difficulty changes, if it isn't the usual
 var won_text := ""
 var hints: Array[Dictionary] = []
