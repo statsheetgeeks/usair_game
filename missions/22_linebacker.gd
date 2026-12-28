@@ -44,6 +44,11 @@ func _init() -> void:
 	light = Color(0.36, 0.42, 0.66)
 	bullet_speed = 1.2
 	pace = 1.9
+	level_notes = [
+		"Checkpoints repair your plane, and the bigger enemies always drop a crate or repair.",
+		"15% more enemies and missiles. Enemies fire 15% faster and are 15% tougher. No repairs at checkpoints.",
+		"30% more enemies and missiles. Enemies fire 30% faster and are 30% tougher. No repairs at checkpoints.",
+	]
 	checkpoints = [0.0, 40.0, 82.0]
 	hints = [
 		{"t": 0.4, "text": "The B-52s are behind you. Lead them in."},

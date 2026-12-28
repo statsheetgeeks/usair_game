@@ -14,7 +14,7 @@ func _init() -> void:
 		"Protect the helicopter until all 3 crews are aboard",
 	]
 	guide = [
-		["hh53", "The helicopter stops over each crew. The green ring fills as they are lifted out."],
+		["hh53", "The helicopter stops over each crew. The green ring fills as they are lifted out. Each crew aboard also repairs some damage."],
 		["mig21", "MiGs shoot at it from inside the white ring. Get them before they reach it."],
 		["button", "Stay behind a MiG until the corner marks turn green, then press MISSILE. One hit is enough."],
 		["sam", "Some MiGs fire missiles at you. They turn slowly, so cut hard to the side when one gets close."],
@@ -42,6 +42,11 @@ func _init() -> void:
 	altitude = 1.8
 	bullet_speed = 1.15
 	pace = 1.8
+	level_notes = [
+		"Checkpoints repair your plane, and the bigger enemies always drop a crate or repair.",
+		"15% more enemies. They fire 15% faster, are 15% tougher, and their missiles turn tighter. No repairs at checkpoints.",
+		"30% more enemies. They fire 30% faster, are 30% tougher, and their missiles turn tighter. No repairs at checkpoints.",
+	]
 	checkpoints = [0.0, 36.0, 74.0]
 	hints = [
 		{"t": 0.4, "text": "Stay with the helicopter."},

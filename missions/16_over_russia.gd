@@ -38,8 +38,8 @@ func _init() -> void:
 	altitude = 3.0
 	level_notes = [
 		"Checkpoints repair your plane.",
-		"Radar beams turn 15% faster and spot you 15% sooner. No repairs at checkpoints.",
-		"Radar beams turn 30% faster and spot you 30% sooner. No repairs at checkpoints.",
+		"15% more radars, which turn 15% faster and spot you 15% sooner. No repairs at checkpoints.",
+		"30% more radars, which turn 30% faster and spot you 30% sooner. No repairs at checkpoints.",
 	]
 	checkpoints = [0.0, 40.0, 82.0]
 	hints = [

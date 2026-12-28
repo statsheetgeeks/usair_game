@@ -36,8 +36,8 @@ func _init() -> void:
 	altitude = 2.6
 	level_notes = [
 		"Checkpoints repair your plane.",
-		"Storms come 15% faster and engines heat up 15% more. No repairs at checkpoints.",
-		"Storms come 30% faster and engines heat up 30% more. No repairs at checkpoints.",
+		"15% more storms, which come 15% faster, and 15% more engine heat. No repairs at checkpoints.",
+		"30% more storms, which come 30% faster, and 30% more engine heat. No repairs at checkpoints.",
 	]
 	checkpoints = [0.0, 34.0, 66.0]
 	hints = [

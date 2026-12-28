@@ -37,6 +37,11 @@ func _init() -> void:
 	altitude = 1.6
 	bullet_speed = 1.2
 	pace = 1.7
+	level_notes = [
+		"Checkpoints repair your plane, and the bigger enemies always drop a crate or repair.",
+		"15% more enemies. They fire 15% faster, are 15% tougher, and their missiles turn tighter. No repairs at checkpoints.",
+		"30% more enemies. They fire 30% faster, are 30% tougher, and their missiles turn tighter. No repairs at checkpoints.",
+	]
 	checkpoints = [0.0, 38.0, 76.0]
 	hints = [
 		{"t": 0.4, "text": "Strike planes behind you. Clear the way."},
