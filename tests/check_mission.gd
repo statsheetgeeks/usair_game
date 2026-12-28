@@ -8,8 +8,9 @@ var _failed := 0
 
 
 func _initialize() -> void:
+	var only := OS.get_cmdline_user_args()   # add "-- 05" to check just one mission
 	for file in DirAccess.get_files_at("res://missions"):
-		if file.ends_with(".gd"):
+		if file.ends_with(".gd") and (only.is_empty() or file.begins_with(only[0])):
 			_check_mission("res://missions/" + file)
 	_check_markings()
 	print("All checks passed" if _failed == 0 else "%d checks failed" % _failed)
@@ -34,7 +35,7 @@ func _check_mission(path: String) -> void:
 	_expect(sim.next_wave == sim.mission.waves.size(), "every wave appears")
 	var done := sim.progress()
 	_expect(done[0] <= done[1], "progress never passes its total (%d of %d)" % done)
-	if sim.mission.goal != "squads":
+	if sim.mission.goal != "squads" or sim.mission.careful:
 		_expect(sim.mission.medal(sim)[0], "the special medal can be earned: " + sim.mission.medal(sim)[1])
 
 	# Three hits and the plane is down, and never sooner
@@ -64,26 +65,8 @@ func _check_mission(path: String) -> void:
 	_expect(sim.p.hp == Sim.HEALTH and sim.p.gun == Sim.MAX_GUN, "health and guns stay within their limits")
 
 
-## Go where the mission's goal needs the plane, and sweep from side to side the rest of the time.
 func _pilot(sim: Sim, ticks: int) -> void:
-	var to := Vector2(180.0 + 140.0 * sin(ticks * 0.0117), sim.height * 0.8)
-	for f in sim.foes:
-		if f.guarded:
-			to = Vector2(f.x, f.y + 130.0)
-	for k in sim.pockets:
-		if not k.fed and k.y > -20.0 and k.y < sim.height - 120.0:
-			to = Vector2(k.x, k.y + Sim.DROP_AHEAD)
-			if not sim.action:
-				sim.press(true)
-			elif sim.p.low >= 1.0 and Vector2(sim.p.x, sim.p.y).distance_to(to) < 10.0 and sim.parcels.all(func(c: Sim.Parcel) -> bool: return c.landed):
-				sim.press(false)
-	# Protect the bombers: the wingman takes one attacker and the player lines up on another
-	for f in sim.foes:
-		if f.y > 0.0 and (f.move == "raid" or f.at_bombers) and sim.wingman:
-			if sim.wingman.target == null or sim.wingman.target.gone:
-				sim.order(f.x, f.y)
-			elif sim.wingman.target != f:
-				to.x = f.x
+	var to := TestPilot.plan(sim, ticks)
 	sim.steer = Vector2.ZERO
 	var go := (to - Vector2(sim.p.x, sim.p.y)).limit_length(5.0)
 	sim._place(sim.p.x + go.x, sim.p.y + go.y)
@@ -92,7 +75,7 @@ func _pilot(sim: Sim, ticks: int) -> void:
 func _check_markings() -> void:
 	print("markings")
 	for folder in DirAccess.get_directories_at("res://art/markings"):
-		for plane: String in ["player", "wingman", "dh4", "bomber", "scout", "twoseater", "ace", "balloon"]:
+		for plane: String in ["player", "wingman", "dh4", "bomber", "p40", "p400", "b26", "zero", "val", "kate", "scout", "twoseater", "ace", "balloon"]:
 			var mark := "res://art/markings/%s/%s.png" % [folder, plane]
 			var fits: bool = ResourceLoader.exists(mark) and load(mark).get_size() == load("res://art/sprites/%s.png" % plane).get_size()
 			_expect(fits, "%s markings fit the %s" % [folder, plane])

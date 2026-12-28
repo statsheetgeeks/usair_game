@@ -13,7 +13,10 @@ const HEALTH := 3       ## the most hits a plane can ever take
 const MAX_GUN := 4
 const BALLOON_RANGE := 165.0   ## how close you must be to burn a guarded balloon, and how far its guns reach
 const BOMBER_HP := 11
+const SHIP_HP := 3
 const DROP_AHEAD := 70.0       ## supplies land this far in front of the plane
+const FRIENDLY_LIMIT := 3       ## bursts into your own side that end the mission
+const TORPEDO_SPEED := 150.0
 const DROP_REACH := 46.0       ## how near a group a parcel must land to count
 
 ## Feel settings. The sliders on the pause screen change these while you play.
@@ -32,6 +35,10 @@ class Player:
 	var muzzle := 0.0
 	var low := 0.0      ## 0 at normal height, 1 at treetop height
 	var rear_cool := 0.0
+	var ammo := 0
+	var steady := 0.0   ## how well a torpedo run is lined up, 0 to 1
+	var steady_x := 0.0
+	var rearm := 0.0    ## progress of a landing, 0 to 1
 
 class Foe:
 	var type := ""
@@ -73,6 +80,8 @@ class Shot:
 class Shell:
 	var x := 0.0
 	var y := 0.0
+	var by := "flak"
+	var on_ground := false   ## a falling bomb, which moves with the ground
 	var left := 1.25
 	var full := 1.25
 	var r := 42.0
@@ -118,6 +127,35 @@ class Wingman:
 	var side := 1.0
 	var cool := 0.0
 	var target: Foe
+
+## A friendly ship that dive bombers go after
+class Ship:
+	var x := 0.0
+	var y := -110.0
+	var hp := SHIP_HP
+	var flash := 0.0
+	var gone := false
+
+## A grass strip where the plane can rearm
+class Strip:
+	var x := 0.0
+	var y := -170.0
+	var used := false
+
+class Carrier:
+	var x := 0.0
+	var y := -140.0
+	var x0 := 0.0
+	var age := 0.0
+	var cool := 2.5
+	var turning := 0.0   ## seconds since a good run made it turn away
+	var way := 1.0
+	var gone := false
+
+class Torpedo:
+	var x := 0.0
+	var y := 0.0
+	var gone := false
 
 class Bomber:
 	var x := 0.0
@@ -168,7 +206,17 @@ var fx: Array[Fx] = []
 var pockets: Array[Pocket] = []
 var parcels: Array[Parcel] = []
 var bombers: Array[Bomber] = []
+var ships: Array[Ship] = []
+var strips: Array[Strip] = []
+var torpedoes: Array[Torpedo] = []
+var carrier: Carrier
 var wingman: Wingman
+var ships_safe := 0     ## ships that got through
+var runs := 0           ## good torpedo runs
+var friendly := 0       ## bursts that hit your own side
+var friendly_wait := 0.0
+var strip_wait := 0.0
+var failed := ""        ## why the mission failed, if it wasn't the plane being shot down
 var balloons := 0       ## guarded balloons burned
 var supplied := 0       ## groups that got their supplies
 var wasted := 0         ## parcels that reached nobody
@@ -218,13 +266,20 @@ func reset(cp := 0, keep := {}) -> void:
 	supplied = keep.get("supplied", 0)
 	wasted = keep.get("wasted", 0)
 	passes = keep.get("passes", 0)
+	ships_safe = keep.get("ships_safe", 0)
+	runs = keep.get("runs", 0)
+	friendly = keep.get("friendly", 0)
+	failed = ""
+	carrier = null
+	strip_wait = 0.0
 	score = keep.get("score", 0)
 	freed = keep.get("freed", 0)
 	hits = keep.get("hits", 0)
 	p = Player.new()
 	p.y = height * mission.start_y
 	p.gun = keep.get("gun", 1)
-	for list: Array in [foes, shots, fire, shells, drops, squads, fx, queue, pockets, parcels, bombers]:
+	p.ammo = mission.ammo
+	for list: Array in [foes, shots, fire, shells, drops, squads, fx, queue, pockets, parcels, bombers, ships, strips, torpedoes]:
 		list.clear()
 	shake = 0.0
 	freeze = 0.0
@@ -253,7 +308,8 @@ func reset(cp := 0, keep := {}) -> void:
 
 func _save() -> void:
 	saved = {"score": score, "freed": freed, "hits": hits, "gun": p.gun, "detour": detour, "balloons": balloons,
-		"supplied": supplied, "wasted": wasted, "passes": passes, "bombers": bombers.map(func(b: Bomber) -> int: return 0 if b.gone else 1)}
+		"supplied": supplied, "wasted": wasted, "passes": passes, "ships_safe": ships_safe,
+		"runs": runs, "friendly": friendly, "bombers": bombers.map(func(b: Bomber) -> int: return 0 if b.gone else 1)}
 
 
 ## Move the plane by a finger's movement on the screen.
@@ -274,13 +330,18 @@ func press(down: bool) -> void:
 	if dead_for > 0.0 or won_for > 0.0:
 		action = false
 		return
+	if mission.torpedoes and action and not down:
+		if p.steady >= 1.0 and carrier and carrier.turning == 0.0:
+			_launch()
+		else:
+			_say(p.x, p.y - 40.0, "Hold until the lines meet" if carrier else "Wait for a carrier", -10, 1.0, true)
 	if mission.supplies:
 		if action and not down:
 			if p.low > 0.6:
 				_drop_parcel()
 			else:
 				_say(p.x, p.y - 40.0, "Hold longer to fly low", -10, 1.0, true)
-		action = down
+	action = down and mission.action != ""
 
 
 ## Send the wingman after the enemy at this spot. Returns false if there is none.
@@ -308,6 +369,10 @@ func progress() -> Array[int]:
 			return [balloons, mission.count("balloon")]
 		"supplies":
 			return [supplied, mission.count("pocket")]
+		"ships":
+			return [ships_safe, mission.count("ship")]
+		"runs":
+			return [runs, mission.count("carrier")]
 		"bombers":
 			return [bombers.filter(func(b: Bomber) -> bool: return not b.gone).size(), 3]
 	return [freed, mission.count("nest")]
@@ -320,7 +385,7 @@ func step(dt: float) -> void:
 		freeze -= dt
 		return
 	elapsed += dt
-	ground_speed = mission.scroll * (1.0 - 0.45 * p.low)
+	ground_speed = mission.scroll * (1.0 - (0.65 if p.rearm > 0.0 else 0.45) * p.low)
 	scroll += ground_speed * dt
 	if gate.is_empty():
 		time += dt
@@ -352,6 +417,9 @@ func step(dt: float) -> void:
 		_step_wingman(dt)
 	_step_bombers(dt)
 	_step_supplies(dt)
+	_step_ships(dt)
+	_step_strips(dt)
+	_step_carrier(dt)
 	_step_foes(dt)
 	_step_shots(dt)
 	_step_fire(dt)
@@ -398,7 +466,10 @@ func _fly(dt: float) -> void:
 	p.bank += (clampf((p.x - p.last_x) / dt / 260.0, -1.0, 1.0) - p.bank) * minf(1.0, dt * 10.0)
 	p.last_x = p.x
 	p.cool -= dt
-	if p.cool <= 0.0 and won_for == 0.0:
+	if p.cool <= 0.0 and _may_fire():
+		p.ammo -= 1 if mission.ammo else 0
+		if mission.ammo and p.ammo == 0:
+			_say(p.x, p.y - 40.0, "Out of ammunition. Land to rearm", -8, 2.2, true)
 		p.cool = 1.0 / tune.fire
 		p.muzzle = 0.05
 		sound.emit("gun")
@@ -414,11 +485,26 @@ func _fly(dt: float) -> void:
 			_shoot(-14, 0)
 			_shoot(14, 0)
 	p.muzzle -= dt
-	p.low = move_toward(p.low, 1.0 if action else 0.0, dt * 2.5)
+	p.low = move_toward(p.low, 1.0 if action and (mission.supplies or mission.ammo) else 0.0, dt * 2.5)
+	if mission.torpedoes:
+		_line_up(before, dt)
 	if mission.rear_gunner:
 		_rear_gun(dt)
 	if p.hp <= 1 and randf() < 0.3:
 		_puff(p.x, p.y, "smoke", 0, 70, 5, 0.6)
+
+
+func _may_fire() -> bool:
+	if won_for > 0.0 or (mission.hold_fire and not action):
+		return false
+	if mission.ammo == 0:
+		return true
+	if p.ammo <= 0 or p.low > 0.3:
+		return false
+	for f in foes:
+		if not f.gone and f.y > -12.0 and f.y < p.y - 20.0 and absf(f.x - p.x) < f.r + 12.0:
+			return true
+	return false
 
 
 func _shoot(x: float, a: float) -> void:
@@ -464,7 +550,13 @@ func _step_shots(dt: float) -> void:
 		for f in foes:
 			if f.gone or f.y <= -12.0:
 				continue
-			var hit := absf(f.x - b.x) < 27.0 and absf(f.y - b.y) < 54.0 if f.type == "balloon" else _near(f.x, f.y, b.x, b.y, f.r + 3.0)
+			var hit: bool
+			if f.type == "balloon":
+				hit = absf(f.x - b.x) < 27.0 and absf(f.y - b.y) < 54.0
+			elif f.type == "destroyer":
+				hit = absf(f.x - b.x) < 17.0 and absf(f.y - b.y) < 70.0
+			else:
+				hit = _near(f.x, f.y, b.x, b.y, f.r + 3.0)
 			if hit:
 				b.gone = true
 				if f.guarded and not f.near:   # fire bullets only work up close
@@ -477,6 +569,8 @@ func _step_shots(dt: float) -> void:
 				if f.hp <= 0:
 					_kill(f)
 				break
+		if mission.careful and not b.gone:
+			_check_friendly(b)
 
 
 func _step_fire(dt: float) -> void:
@@ -498,11 +592,16 @@ func _step_fire(dt: float) -> void:
 func _step_shells(dt: float) -> void:
 	for s in shells:
 		s.left -= dt
+		if s.on_ground:
+			s.y += ground_speed * dt
 		if s.left <= 0.0:
 			s.gone = true
 			_boom(s.x, s.y, 1.3)
 			if _near(s.x, s.y, p.x, p.y, s.r):
-				_hurt("flak")
+				_hurt(s.by)
+			for a in ships:
+				if s.on_ground and a.hp > 0 and absf(a.x - s.x) < 40.0 and absf(a.y - s.y) < 100.0:
+					_hit_ship(a)
 			for a in bombers:
 				if not a.gone and _near(s.x, s.y, a.x, a.y, s.r):
 					_hit_bomber(a, 3)
@@ -520,6 +619,142 @@ func _step_drops(dt: float) -> void:
 			else:
 				p.hp = mini(HEALTH, p.hp + 1)
 			_say(d.x, d.y, "Wider fire" if d.kind == "crate" else "Repaired", -25, 1.0, true)
+
+
+## A burst that strikes your own side. Several bullets close together count once.
+func _check_friendly(b: Shot) -> void:
+	for s in squads:
+		if s.wreck or s.free or s.y < -10.0 or not _near(b.x, b.y, s.x, s.y + 5.0, 24.0):
+			continue
+		b.gone = true
+		if friendly_wait <= elapsed and dead_for == 0.0 and won_for == 0.0:
+			friendly_wait = elapsed + 0.7
+			friendly += 1
+			sound.emit("hurt")
+			player_hurt.emit()
+			_say(s.x, s.y - 26.0, "Those are our Marines! %d of %d" % [friendly, FRIENDLY_LIMIT], -12, 1.6, true)
+			if friendly >= FRIENDLY_LIMIT:
+				_fail("Your guns hit the Marines' own line. Let go of FIRE whenever they are in front of you.")
+		return
+
+
+func _fail(why: String) -> void:
+	if dead_for == 0.0 and won_for == 0.0:
+		failed = why
+		dead_for = 0.01
+
+
+func _step_ships(dt: float) -> void:
+	for a in ships:
+		a.y += ground_speed * dt
+		a.flash = maxf(0.0, a.flash - dt)
+		if a.hp < SHIP_HP and randf() < (0.5 if a.hp <= 0 else 0.15):
+			_puff(a.x + (randf() - 0.5) * 20.0, a.y + (randf() - 0.5) * 60.0, "smoke", 8, 20, 7, 0.9)
+		if a.y > height + 100.0:
+			a.gone = true
+			if a.hp > 0:
+				ships_safe += 1
+				score += 1000
+				_say(a.x, height - 50.0, "Ship safe +1000", -20, 1.4, true)
+	ships = ships.filter(func(a: Ship) -> bool: return not a.gone)
+
+
+func _hit_ship(a: Ship) -> void:
+	a.hp -= 1
+	a.flash = 0.1
+	if a.hp == 0:
+		_say(a.x, a.y - 20.0, "Ship on fire", -14, 1.6, true)
+
+
+## Hold LAND over a grass strip to touch down, rearm and patch up the plane.
+func _step_strips(dt: float) -> void:
+	if mission.ammo == 0:
+		return
+	var over: Strip = null
+	for s in strips:
+		s.y += ground_speed * dt
+		if not s.used and absf(p.x - s.x) < 40.0 and absf(p.y - s.y) < 155.0:
+			over = s
+	strips = strips.filter(func(s: Strip) -> bool: return s.y < height + 180.0)
+	if over and p.low > 0.9 and dead_for == 0.0:
+		p.rearm += dt / 1.1
+		if p.rearm >= 1.0:
+			over.used = true
+			p.ammo = mission.ammo
+			p.hp = mini(HEALTH, p.hp + 1)
+			sound.emit("good")
+			_say(p.x, p.y - 40.0, "Rearmed and repaired", -20, 1.5, true)
+	if over == null or over.used or p.low < 0.5:
+		p.rearm = 0.0
+	# Never leave a pilot with empty guns and nowhere to land
+	if p.ammo <= 0 and strips.all(func(s: Strip) -> bool: return s.used or s.y > p.y):
+		strip_wait += dt
+		if strip_wait > 2.0:
+			strip_wait = 0.0
+			_make({"type": "strip", "x": 84.0}, 0)
+
+
+## A torpedo run is lined up by holding the button and not moving sideways. Moving up and down is fine.
+func _line_up(before: float, dt: float) -> void:
+	if not action or carrier == null or carrier.turning > 0.0 or carrier.y < 0.0:
+		p.steady = 0.0
+	elif absf(p.x - before) / dt < 45.0 and absf(p.x - p.steady_x) < 7.0:
+		p.steady = minf(1.0, p.steady + dt / 1.8)
+	else:
+		p.steady = maxf(0.0, p.steady - 0.25)
+		p.steady_x = p.x
+
+
+func _launch() -> void:
+	var t := Torpedo.new()
+	t.x = p.x
+	t.y = p.y - 20.0
+	torpedoes.append(t)
+	p.steady = 0.0
+	sound.emit("drop")
+
+
+func _step_carrier(dt: float) -> void:
+	for t in torpedoes:
+		t.y -= TORPEDO_SPEED * dt
+		if randf() < 0.6:
+			_puff(t.x + (randf() - 0.5) * 4.0, t.y + 18.0, "foam", 0, ground_speed, 3, 0.9)
+		if carrier and carrier.turning == 0.0 and t.y < carrier.y + 118.0:
+			t.gone = true
+			if absf(t.x - carrier.x) < 36.0:
+				carrier.turning = 0.01
+				carrier.way = 1.0 if t.x < carrier.x else -1.0
+				runs += 1
+				score += 2000
+				sound.emit("good")
+				_say(carrier.x, carrier.y + 60.0, "She has to turn away! +2000", -14, 1.9, true)
+			else:
+				wasted += 1
+				_say(t.x, t.y, "Wide. Aim ahead of her", -10, 1.6, true)
+	torpedoes = torpedoes.filter(func(t: Torpedo) -> bool: return not t.gone and t.y > -30.0)
+	var c := carrier
+	if c == null:
+		return
+	c.age += dt
+	if c.turning > 0.0:
+		c.turning += dt
+		c.x += c.way * minf(1.0, c.turning) * 95.0 * dt
+		c.y -= 14.0 * dt
+		if c.x < -160.0 or c.x > W + 160.0:
+			c.gone = true
+			carrier = null
+		return
+	c.y += (height * 0.17 - c.y) * minf(1.0, dt * 0.9)
+	c.x = c.x0 + sin(c.age * 0.42) * 74.0
+	c.cool -= dt * mission.pace
+	if c.cool <= 0.0 and dead_for == 0.0:
+		c.cool = 1.25
+		var gun := Foe.new()   # the guns fire from different places along the deck
+		gun.type = "carrier"
+		gun.x = c.x + (32.0 if randf() < 0.5 else -32.0)
+		gun.y = c.y + randf_range(-60.0, 100.0)
+		for spread: float in [-0.17, 0.17]:
+			_aim(gun, spread, 118.0)
 
 
 ## The wingman flies beside you until you name a target, then hunts it until it is gone.
@@ -571,7 +806,7 @@ func _hit_bomber(b: Bomber, damage: int) -> void:
 		_boom(b.x, b.y, 2.0)
 		_say(b.x, b.y - 20.0, "Bomber lost", -16, 1.5, true)
 		if bombers.all(func(a: Bomber) -> bool: return a.gone):
-			dead_for = 0.01
+			_fail("All three bombers were lost. Send your wingman after the planes and guns that attack them.")
 
 
 func _step_supplies(dt: float) -> void:
@@ -621,6 +856,10 @@ func _land(c: Parcel) -> void:
 
 func _step_gate(dt: float) -> void:
 	if gate.is_empty() or dead_for > 0.0:
+		return
+	if gate.type == "carrier":   # it stays until a torpedo run makes it turn away
+		if carrier == null:
+			gate = {}
 		return
 	if gate_target and not gate_target.gone:
 		if gate_target.y < height + 40.0:
@@ -673,6 +912,29 @@ func _make(w: Dictionary, i: int) -> void:
 		if w.get("gate", false):
 			gate_target = k
 		return
+	if w.type == "ship":
+		var a := Ship.new()
+		a.x = w.x
+		ships.append(a)
+		return
+	if w.type == "strip":
+		if strips.any(func(o: Strip) -> bool: return o.y < 200.0):
+			return   # one is already coming in
+		var s := Strip.new()
+		s.x = w.x
+		strips.append(s)
+		return
+	if w.type == "carrier":
+		carrier = Carrier.new()
+		carrier.x = w.x
+		carrier.x0 = w.x
+		return
+	if w.type == "marines":   # friendly troops with no gun nest beside them
+		var s := Squad.new()
+		s.x = w.x
+		s.y = -20.0
+		squads.append(s)
+		return
 	var kind: Dictionary = Enemies.KIND[w.type]
 	var f := Foe.new()
 	f.type = w.type
@@ -704,14 +966,17 @@ func _make(w: Dictionary, i: int) -> void:
 		f.ang = 0.0
 	if f.type == "balloon":
 		f.y = -70.0
+	if f.type == "destroyer":
+		f.y = -90.0
 	if f.type == "ace" and w.get("n", 1) > 1:
 		f.paired = true
 		f.age = i * PI / 0.9
 	f.x0 = f.x
 	if f.type == "nest" and w.get("squad", true):
 		var s := Squad.new()
-		s.x = f.x + (-34.0 if f.x > 180.0 else 34.0)
-		s.y = 62.0
+		var side: float = w.get("side", -34.0 if f.x > 180.0 else 34.0)
+		s.x = f.x + side
+		s.y = f.y + w.below if w.has("below") else 62.0
 		s.foe = f
 		f.squad = s
 		squads.append(s)
@@ -747,6 +1012,8 @@ func _move(f: Foe, dt: float) -> void:
 		f.y = 70.0 + sin(f.age * 1.5) * 95.0 + f.age * 24.0
 	elif f.move == "dive":
 		_dive(f, dt)
+	elif f.move == "bomb":
+		_bomb_run(f, dt)
 	elif f.move == "raid":
 		_raid(f, dt)
 		return
@@ -784,6 +1051,40 @@ func _dive(f: Foe, dt: float) -> void:
 	else:
 		f.x += f.dx * dt
 		f.y += f.dy * dt
+
+
+## Dive at the nearest ship, let the bomb go, then fly on down and away.
+func _bomb_run(f: Foe, dt: float) -> void:
+	if f.wait > 0.0:   # the bomb has gone
+		f.x += f.dx * dt
+		f.y += f.dy * dt
+		return
+	var mark: Ship = null
+	for a in ships:
+		if a.hp > 0 and a.y > f.y + 20.0 and (mark == null or a.y > mark.y):
+			mark = a
+	if mark == null:
+		f.y += 95.0 * dt
+		return
+	var way := (Vector2(mark.x, mark.y) - Vector2(f.x, f.y))
+	if way.length() < 58.0 or way.y < 30.0:
+		var s := Shell.new()
+		s.x = mark.x
+		s.y = mark.y
+		s.left = 0.9
+		s.full = 0.9
+		s.r = 34.0
+		s.by = "bomb"
+		s.on_ground = true
+		shells.append(s)
+		sound.emit("warn")
+		f.wait = 1.0
+		f.dx = -70.0
+		f.dy = 130.0
+		return
+	way = way.normalized() * 88.0
+	f.x += way.x * dt
+	f.y += way.y * dt
 
 
 ## Slide in above the bombers, shoot at them for a while, then break away.
@@ -842,6 +1143,18 @@ func _attack(f: Foe) -> void:
 			for spread: float in [-0.24, 0.0, 0.24]:
 				_aim(f, spread, 122.0)
 			f.cool = 1.9
+		"destroyer":
+			f.volleys += 1
+			if f.volleys % 3 == 0:
+				var s := Shell.new()
+				s.x = p.x
+				s.y = maxf(height * 0.3, p.y)
+				s.by = "destroyer"
+				shells.append(s)
+				sound.emit("warn")
+			else:
+				_aim(f, 0.0, 120.0)
+			f.cool = 1.3
 		"flak":
 			var s := Shell.new()
 			var mark := _bomber_near(f.x) if f.at_bombers else null
@@ -907,7 +1220,7 @@ func _kill(f: Foe) -> void:
 	_say(f.x, f.y, "+%d" % points, -30, 0.8)
 	if f.guarded:
 		balloons += 1
-	if f.ground and f.type != "balloon":
+	if f.ground and f.type != "balloon" and f.type != "destroyer":
 		var w := Squad.new()
 		w.wreck = true
 		w.x = f.x
@@ -918,11 +1231,11 @@ func _kill(f: Foe) -> void:
 		freed += 1
 		sound.emit("good")
 		_say(f.squad.x, f.squad.y - 16.0, "Squad freed", -16, 1.3, true)
-	if f.type == "twoseater" or f.type == "balloon":
+	if f.type in ["twoseater", "balloon", "destroyer"]:
 		var d := Drop.new()
 		d.x = f.x
 		d.y = f.y
-		d.kind = "repair" if p.hp < HEALTH or p.gun >= MAX_GUN else "crate"
+		d.kind = "repair" if p.hp < HEALTH or p.gun >= MAX_GUN or mission.careful else "crate"
 		drops.append(d)
 	if f.type == "ace" and foes.all(func(o: Foe) -> bool: return o.gone or o.type != "ace"):
 		for b in fire:
@@ -959,6 +1272,13 @@ func _worst() -> String:
 
 func _near(ax: float, ay: float, bx: float, by: float, r: float) -> bool:
 	return (ax - bx) * (ax - bx) + (ay - by) * (ay - by) < r * r
+
+
+## The color of the light right now
+func light() -> Color:
+	if not mission.daybreak:
+		return mission.light
+	return mission.light.lerp(mission.light_end, clampf(time / mission.waves[-1].t, 0.0, 1.0))
 
 
 # ---- Effects

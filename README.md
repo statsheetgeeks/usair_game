@@ -2,7 +2,9 @@
 
 A vertical scrolling plane shooter for phones, made with [Godot](https://godotengine.org) 4.8. Android comes first and iPhone later.
 
-Chapter 1, World War I, is playable from start to finish:
+Chapters 1 and 2 are playable from start to finish.
+
+**Chapter 1: World War I, 1918**
 
 | Mission | What's new |
 | --- | --- |
@@ -10,6 +12,14 @@ Chapter 1, World War I, is playable from start to finish:
 | 2. Balloon line | Fire bullets only work up close, and the guns get worse the longer you stay |
 | 3. The Lost Battalion | Hold **DROP** to fly low, let go to drop supplies |
 | 4. Meuse-Argonne | Tap an enemy to send your wingman after it, and keep three bombers safe |
+
+**Chapter 2: World War II, 1941 to 1942**
+
+| Mission | What's new |
+| --- | --- |
+| 1. Pearl Harbor | Ammunition runs out. Hold **LAND** over a grass strip to rearm |
+| 2. Midway | Hold **TORPEDO** and keep still until the lines meet, then let go |
+| 3. Guadalcanal | Hold **FIRE** to shoot, and never with Marines in the way |
 
 Every mission is open from the start while the game is being tested.
 
@@ -20,7 +30,7 @@ Every mission is open from the start while the game is being tested.
 3. In Godot's Project Manager, click **Import**, choose the `project.godot` file in the unzipped folder, and open it. The first time takes a minute while Godot prepares the pictures and sounds.
 4. Press **F5** (**Cmd+B** on a Mac), or the play button at the top right.
 
-Drag with the mouse to fly, or use the arrow keys. **P** pauses. **Space** is the extra button: it drops supplies in mission 3 and sends your wingman in mission 4.
+Drag with the mouse to fly, or use the arrow keys. **P** pauses. **Space** is the extra button: it works the red button in missions that have one, and sends your wingman in Meuse-Argonne.
 
 ## Put it on an Android phone from Godot
 
@@ -58,7 +68,7 @@ If Godot says **Could not install to device**, an older copy of US Air made on a
 Planes are drawn plain, and their markings are separate see-through pictures laid on top. Each folder in `art/markings` is one set:
 
 - `generic` has plain colored stripes. The game uses this one now.
-- `historic` has 1918 roundels and crosses.
+- `historic` has the roundels, crosses, stars and discs of each era.
 
 To switch, change `"generic"` to `"historic"` in `scripts/art.gd`. To make a new set, copy a folder, repaint the pictures at the same size, and use the new folder's name.
 
@@ -69,7 +79,7 @@ To switch, change `"generic"` to `"historic"` in `scripts/art.gd`. To make a new
 - `scripts/main.gd` connects them and handles touch, pausing and saving.
 - `tools/art-source` has the code that draws every picture and sound. It is only needed to redraw them.
 
-To check that every mission can still be finished and the 3-hit rule holds:
+To check that every mission can still be finished and the 3-hit rule holds (add `-- 05` to check only mission file 05):
 
 ```
 godot --headless --path . --script res://tests/check_mission.gd

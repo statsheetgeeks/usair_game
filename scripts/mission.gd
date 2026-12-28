@@ -2,10 +2,11 @@ class_name Mission extends RefCounted
 ## What every mission file in /missions fills in. See missions/01_st_mihiel.gd.
 
 var name := ""
+var chapter := 0                       ## which chapter it is listed under, counting from 0
 var date := ""
 var plane := "player"                  ## picture of the player's plane
 var handling := 1.0                    ## below 1 is heavier than the SPAD
-var goal := "squads"                   ## what the middle counter shows: squads, balloons, supplies or bombers
+var goal := "squads"                   ## what the middle counter shows: squads, balloons, supplies, bombers, ships or runs
 var goal_label := "Squads freed"
 var intro := ""
 var won_title := ""
@@ -18,6 +19,15 @@ var light := Color.WHITE               ## tint for the ground and planes, for du
 var bullet_speed := 1.0                ## how fast enemy bullets fly compared with mission 1
 var pace := 1.0                        ## how often enemies shoot compared with mission 1
 var rear_gunner := false               ## a second crewman who shoots at planes behind you
+var skins := {}                        ## pictures for this era's enemies, such as {"scout": "zero"}
+var altitude := 1.0                    ## how far the plane's shadow falls; small when skimming the sea
+var light_end := Color.WHITE           ## the tint at the end, when daybreak is true
+var daybreak := false                  ## the light changes from light to light_end during the mission
+var action := ""                       ## label on the extra button; empty for no button
+var ammo := 0                          ## volleys per load, or 0 for no limit. Guns then fire only at a target ahead
+var torpedoes := false                 ## the extra button lines up and drops a torpedo
+var hold_fire := false                 ## guns fire only while the extra button is held
+var careful := false                   ## friendly troops are in the line of fire
 var supplies := false                  ## the extra button flies low and drops a parcel
 var supplies_needed := 0
 var wingman := false                   ## tap an enemy to send your wingman after it

@@ -7,7 +7,11 @@ const MISSIONS := [
 	"res://missions/02_balloon_line.gd",
 	"res://missions/03_lost_battalion.gd",
 	"res://missions/04_meuse_argonne.gd",
+	"res://missions/05_pearl_harbor.gd",
+	"res://missions/06_midway.gd",
+	"res://missions/07_guadalcanal.gd",
 ]
+const CHAPTERS := ["World War I, 1918", "World War II, 1941 to 1942"]
 const TICK := 1.0 / 60.0
 
 enum State { TITLE, BRIEF, PLAY, PAUSED, LOST, WON }
@@ -36,12 +40,11 @@ func _ready() -> void:
 		medals.append([false, false, false])
 	_load()
 	view.art = Art.new()
-	screens.setup(missions, tune, sound_on)
+	screens.setup(missions, CHAPTERS, tune, sound_on)
 	screens.show_medals(medals)
 	screens.chosen.connect(_on_chosen)
 	screens.next.connect(func() -> void: _on_chosen(current + 1))
 	screens.menu.connect(func() -> void:
-		_choose(0)
 		_show(State.TITLE))
 	screens.fly.connect(_on_fly)
 	screens.again.connect(_on_again)
@@ -68,6 +71,7 @@ func _choose(i: int) -> void:
 	view.art.load_ground(missions[i].ground)
 	view.sim = sim
 	screens.brief(missions[i])
+	screens.show_chapter(missions[i].chapter)
 	_fit()
 
 
@@ -180,6 +184,8 @@ func _show(s: State) -> void:
 	_action_finger = -1
 	_taps.clear()
 	sim.action = false
+	if s == State.TITLE:
+		sim.reset()
 	view.title = s in [State.TITLE, State.BRIEF]
 	sound.loops(s in [State.PLAY, State.LOST, State.WON])
 	screens.open(State.keys()[s].to_lower())

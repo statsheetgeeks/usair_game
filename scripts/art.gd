@@ -4,11 +4,12 @@ class_name Art extends RefCounted
 ## Which plane markings to show. Each set is a folder in /art/markings with one see-through picture
 ## per plane, drawn on top of the plain plane.
 ##   "generic"   plain colored stripes
-##   "historic"  1918 roundels and crosses
+##   "historic"  the roundels, crosses, stars and discs of each era
 const MARKINGS := "generic"
 
 const SCALE := 3.0
-const NAMES := ["player", "wingman", "dh4", "bomber", "clearing", "parcel", "chute", "scout", "twoseater", "ace", "balloon", "nest", "nest_gun", "flak", "flak_gun",
+const NAMES := ["player", "wingman", "dh4", "bomber", "clearing", "parcel", "chute",
+	"p40", "p400", "b26", "zero", "val", "kate", "ship", "destroyer", "carrier", "strip", "torpedo", "scout", "twoseater", "ace", "balloon", "nest", "nest_gun", "flak", "flak_gun",
 	"wreck", "soldier", "crate", "repair", "cloud", "dot", "bullet"]
 
 var sprites := {}

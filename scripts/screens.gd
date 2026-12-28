@@ -39,11 +39,19 @@ var _won_text: Label
 var _next: Button
 var _action := Panel.new()
 var _action_on := false
+var _action_label := Label.new()
+var _chapters: Array[Control] = []
+var _chapter_names: Array = []
+var _chapter := 0
+var _chapter_label: Label
+var _back: Button
+var _forward: Button
 var _goal_caption: Label
 var _sliders := {}
 var _health: Array[Panel] = []
 var _freed: Label
 var _score: Label
+var _lost_title: Label
 var _lost_why: Label
 var _lost_help: Label
 var _again: Button
@@ -53,7 +61,7 @@ var _medals: VBoxContainer
 var _fade: Tween
 
 
-func setup(missions: Array[Mission], tune: Dictionary, sound_on: bool) -> void:
+func setup(missions: Array[Mission], chapters: Array, tune: Dictionary, sound_on: bool) -> void:
 	_tune = tune
 	_frame.theme = _make_theme()
 	_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -65,12 +73,25 @@ func setup(missions: Array[Mission], tune: Dictionary, sound_on: bool) -> void:
 
 	var title := _panel("title")
 	_heading(title, "US Air", 46)
-	_text(title, "Chapter 1: World War I, 1918")
-	var list := VBoxContainer.new()
-	list.add_theme_constant_override("separation", 8)
-	title.add_child(list)
+	_chapter_names = chapters
+	var nav := HBoxContainer.new()
+	nav.add_theme_constant_override("separation", 10)
+	title.add_child(nav)
+	_back = _arrow(nav, -1)
+	_chapter_label = _text(nav, "")
+	_chapter_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_chapter_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_chapter_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_forward = _arrow(nav, 1)
+	for c in chapters.size():
+		var list := VBoxContainer.new()
+		list.add_theme_constant_override("separation", 8)
+		title.add_child(list)
+		_chapters.append(list)
+	var number := 0
 	for i in missions.size():
-		var b := _button(list, "%d.  %s" % [i + 1, missions[i].name], chosen.emit.bind(i))
+		number = 1 if i == 0 or missions[i].chapter != missions[i - 1].chapter else number + 1
+		var b := _button(_chapters[missions[i].chapter], "%d.  %s" % [number, missions[i].name], chosen.emit.bind(i))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.draw.connect(_draw_medals.bind(b))
 		_picks.append(b)
@@ -86,7 +107,7 @@ func setup(missions: Array[Mission], tune: Dictionary, sound_on: bool) -> void:
 	_build_pause(sound_on)
 
 	var lost := _panel("lost")
-	_heading(lost, "Shot down", 32)
+	_lost_title = _heading(lost, "Shot down", 32)
 	_lost_why = _text(lost, "")
 	_lost_help = _text(lost, "")
 	_again = _button(lost, "Fly again", again.emit)
@@ -117,9 +138,21 @@ func brief(m: Mission) -> void:
 	_won_title.text = m.won_title
 	_won_text.text = m.won_text
 	_won_text.visible = m.won_text != ""
-	_action_on = m.supplies
-	_hint.offset_top = -132.0 if m.supplies else -184.0 if m.bombers else -28.0
+	_action_on = m.action != ""
+	_action_label.text = m.action
+	_action_label.add_theme_font_size_override("font_size", 21 if m.action.length() < 6 else 15)
+	_hint.offset_top = -132.0 if _action_on else -184.0 if m.bombers else -28.0
 	_hint.offset_bottom = _hint.offset_top
+
+
+## Turn the mission list to one chapter.
+func show_chapter(c: int) -> void:
+	_chapter = c
+	for i in _chapters.size():
+		_chapters[i].visible = i == c
+	_chapter_label.text = "Chapter %d\n%s" % [c + 1, _chapter_names[c]]
+	_back.disabled = c == 0
+	_forward.disabled = c == _chapters.size() - 1
 
 
 ## Show the medals earned so far on the mission list.
@@ -175,8 +208,9 @@ func hint(text: String) -> void:
 
 func fill_lost(sim: Sim, blame: String) -> void:
 	_lost_why.text = "Most of the damage came from %s." % blame
-	if sim.p.hp > 0:
-		_lost_why.text = "All three bombers were lost. Send your wingman after the planes and guns that attack them."
+	if sim.failed != "":
+		_lost_why.text = sim.failed
+	_lost_title.text = "Shot down" if sim.failed == "" else "Mission failed"
 	_lost_help.text = "Enemy bullets will be a little slower next time." if sim.tries <= 2 else "Enemy bullets will stay slower until you finish."
 	_again.text = "Fly again from the checkpoint" if sim.checkpoint > 0 else "Fly again"
 
@@ -288,8 +322,7 @@ func _build_action() -> void:
 	_action.offset_top = -112
 	_action.offset_right = -16
 	_action.offset_bottom = -24
-	var l := Label.new()
-	l.text = "DROP"
+	var l := _action_label
 	l.theme_type_variation = "HudNumber"
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -400,6 +433,19 @@ func _button(to: Container, text: String, action: Callable, quiet := false) -> B
 	return b
 
 
+func _arrow(to: Container, way: int) -> Button:
+	var b := _button(to, "", func() -> void: show_chapter(_chapter + way), true)
+	b.custom_minimum_size = Vector2(52, 52)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	b.accessibility_name = "Next chapter" if way > 0 else "Previous chapter"
+	b.draw.connect(func() -> void:
+		var tip := b.size / 2.0 + Vector2(way * 6.0, 0)
+		var ink := Color(NAVY, 0.35 if b.disabled else 1.0)
+		b.draw_line(tip, tip + Vector2(-way * 11.0, -10), ink, 4.0, true)
+		b.draw_line(tip, tip + Vector2(-way * 11.0, 10), ink, 4.0, true))
+	return b
+
+
 func _medal(got: bool, text: String) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
@@ -505,5 +551,6 @@ func _style_button(t: Theme, type: String, col: Color, ink: Color, ring: StyleBo
 	t.set_stylebox("pressed", type, _box(col.darkened(0.12), 8, 12, 10))
 	t.set_stylebox("hover_pressed", type, _box(col.darkened(0.06), 8, 12, 10))
 	t.set_stylebox("focus", type, ring)
+	t.set_stylebox("disabled", type, _box(Color(col, 0.45), 8, 12, 10))
 	for c: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 		t.set_color(c, type, ink)

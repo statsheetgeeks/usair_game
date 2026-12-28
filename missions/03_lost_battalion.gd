@@ -18,6 +18,7 @@ func _init() -> void:
 	handling = 0.8
 	rear_gunner = true
 	supplies = true
+	action = "DROP"
 	supplies_needed = 3
 	ground = "res://art/ground/argonne"
 	ground_loop = Vector2i(3, 10)
