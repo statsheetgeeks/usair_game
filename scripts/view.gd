@@ -64,7 +64,9 @@ func _draw() -> void:
 	_draw_extras()
 	_draw_squads(now)
 	_draw_pockets(now)
+	_draw_danger()
 	_draw_beams()
+	_draw_baits()
 	_draw_guns()
 	_draw_alerts(now)
 	_draw_shadows()
@@ -83,11 +85,14 @@ func _draw() -> void:
 	_draw_parcels()
 	_draw_bombs()
 	_draw_friends()
+	_draw_helos(now)
 	_draw_bombers()
+	_draw_chaff()
 	_draw_foes()
 	_draw_wingman(now)
 	_draw_fog(now)
 	_draw_tails(now)
+	_draw_seekers()
 	_plain()
 	for b in sim.shots:
 		draw_line(Vector2(b.x, b.y), Vector2(b.x - b.vx * 0.02, b.y - b.vy * 0.02), Color("ffe9a0"), 3.0)
@@ -107,6 +112,8 @@ func _draw() -> void:
 	_draw_frame()
 	_draw_radar_bar()
 	_draw_test()
+	_draw_lock(now)
+	_draw_chaff_bar()
 	_draw_ammo()
 	_draw_fuel()
 	_draw_wind()
@@ -126,7 +133,7 @@ func _plain() -> void:
 ## Draw a picture centered on a spot, with its markings on top if it has any.
 func _put(pic: String, x: float, y: float, ang := 0.0, sx := 1.0, sy := 1.0, tint := Color.WHITE, lit := true) -> void:
 	if lit:
-		tint *= sim.light()
+		tint *= sim.light().lerp(Color.WHITE, 0.45) if sim.mission.chaff else sim.light()   # moonlight on the planes
 	draw_set_transform(_origin + Vector2(x, y), ang, Vector2(sx, sy) / Art.SCALE)
 	var t: Texture2D = art.sprites[pic]
 	draw_texture(t, -t.get_size() / 2.0, tint)
@@ -676,8 +683,14 @@ func _draw_pockets(now: float) -> void:
 		if sim.mission.camera:
 			_draw_site(k, now)
 			continue
+		if sim.mission.cargo == "clearing":
+			_draw_landing(k, now)
+			continue
 		if sim.mission.cargo:
 			_draw_waiting(k, now)
+			continue
+		if sim.mission.hoist:
+			_draw_crew(k, now)
 			continue
 		if k.shown > 0.0:
 			_put("clearing", k.x, k.y, 0.0, 1.0, 1.0, Color(1, 1, 1, k.shown))
@@ -717,6 +730,127 @@ func _draw_waiting(k: Sim.Pocket, now: float) -> void:
 		draw_arc(Vector2(k.x, k.y), reach, 0, TAU, 44, Color("e0631a") if sim.mission.cargo == "section" else Color.WHITE, 3.0, true)
 
 
+## Orange smoke marks where the trees must go. Afterward it is a landing zone with its helicopters.
+func _draw_landing(k: Sim.Pocket, now: float) -> void:
+	if k.fed:
+		_put("landing", k.x, k.y)
+		return
+	_plain()
+	for i in 6:
+		var t := fmod(now * 0.5 + i / 6.0, 1.0)
+		_oval(k.x + t * 26.0, k.y - t * 34.0, 5.0 + t * 13.0, 5.0 + t * 13.0, Color(0.98, 0.55, 0.16, 0.75 * (1.0 - t)))
+	var reach: float = Sim.CARGO.clearing.reach
+	draw_circle(Vector2(k.x, k.y), reach, Color(1, 1, 1, 0.12))
+	draw_arc(Vector2(k.x, k.y), reach, 0, TAU, 44, Color.WHITE, 3.0, true)
+
+
+## A downed crew, with a ring that fills while they are lifted out
+func _draw_crew(k: Sim.Pocket, now: float) -> void:
+	if k.fed:
+		return
+	_plain()
+	_oval(k.x, k.y, 40, 34, Color(0.45, 0.36, 0.2, 0.8))
+	for i in 5:   # orange smoke to guide the helicopter
+		var t := fmod(now * 0.5 + i / 5.0, 1.0)
+		_oval(k.x + 20.0 + t * 24.0, k.y - 4.0 - t * 34.0, 4.0 + t * 11.0, 4.0 + t * 11.0, Color(0.98, 0.55, 0.16, 0.75 * (1.0 - t)))
+	for i in 2:
+		_put("soldier", k.x - 20.0 + i * 15.0, k.y + 12.0 + absf(sin(now * 5.0 + i)) * -3.0, 0.0, 1.35, 1.35)
+	_plain()
+	draw_arc(Vector2(k.x, k.y), 62.0, 0, TAU, 56, Color(1, 1, 1, 0.35), 2.0, true)
+	if k.film > 0.0:
+		draw_arc(Vector2(k.x, k.y), 62.0, -PI / 2.0, -PI / 2.0 + TAU * minf(1.0, k.film), 56, Color("9fe07a"), 6.0, true)
+
+
+func _rotor(x: float, y: float, r: float) -> void:
+	_plain()
+	_oval(x, y, r, r, Color(0.95, 0.96, 0.9, 0.16))
+	var turn := Time.get_ticks_msec() / 45.0
+	for i in 2:
+		var blade := Vector2.from_angle(turn + i * PI / 2.0) * r
+		draw_line(Vector2(x, y) - blade, Vector2(x, y) + blade, Color(0.12, 0.12, 0.1, 0.7), 2.5, true)
+	_oval(x, y, 3.5, 3.5, Color("1d1a16"))
+
+
+func _draw_helos(_now: float) -> void:
+	for h in sim.helos:
+		if h.down == null:
+			_shadow("huey", h.x, h.y, 0.0, 0.82, Color(0.063, 0.094, 0.059, 0.3), 0.7)
+		_put("huey", h.x, h.y)
+		_rotor(h.x, h.y - 4.0, 25.0)
+
+
+## The stretches of the bombers' route that missiles can reach
+func _draw_danger() -> void:
+	if title:
+		return
+	_plain()
+	for e in sim.extras:
+		if e.kind != "danger":
+			continue
+		var top := e.y - e.size
+		var steps := ceili(e.size * 2.0 / 20.0)
+		for i in steps:
+			var y := top + i * 20.0
+			var a := sim.corridor(y)
+			var b := sim.corridor(y + 20.0)
+			draw_colored_polygon(PackedVector2Array([Vector2(a - 66, y), Vector2(a + 66, y), Vector2(b + 66, y + 20), Vector2(b - 66, y + 20)]), Color(RED, 0.3))
+			for side: float in [-66.0, 66.0]:
+				draw_line(Vector2(a + side, y), Vector2(b + side, y + 20), Color(1, 0.55, 0.45, 0.9), 2.5, true)
+
+
+func _draw_chaff() -> void:
+	for e in sim.extras:
+		if e.kind == "chaff":
+			var k := minf(1.0, 0.45 + e.age * 1.2)
+			_put("chaff", e.x, e.y, e.x, k * 1.05, k, Color(1, 1, 1, 0.62), false)
+
+
+func _draw_chaff_bar() -> void:
+	if sim.mission.chaff and not title:
+		_plain()
+		_gauge("CHAFF", sim.height - 42.0, sim.p.chaff, _bar if sim.p.chaff < 0.25 else _bar_ammo)
+
+
+## A ring around each missile battery. Come inside it and the radar switches on.
+func _draw_baits() -> void:
+	if title:
+		return
+	_plain()
+	for f in sim.foes:
+		if f.type != "samsite":
+			continue
+		var c := Vector2(f.x, f.y)
+		if f.left > 0.0:   # the radar is on, for this much longer
+			for i in 3:
+				var t := fmod(f.age * 0.9 + i / 3.0, 1.0)
+				draw_arc(c, 46.0 + t * 60.0, 0, TAU, 56, Color(RED, 0.8 * (1.0 - t)), 3.0, true)
+			draw_arc(c, 48.0, -PI / 2.0, -PI / 2.0 + TAU * f.left / Sim.RADAR_ON, 48, Color("9fe07a"), 6.0, true)
+		else:
+			draw_arc(c, Sim.BAIT_RANGE, 0, TAU, 72, Color(Color("fff0a0").lerp(RED, f.heat), 0.6), 2.0, true)
+
+
+func _draw_seekers() -> void:
+	for m in sim.seekers:
+		if not m.ours:
+			_plain()
+			draw_arc(Vector2(m.x, m.y), 17.0, 0, TAU, 28, Color(RED, 0.85), 2.5, true)
+		_put("shrike" if m.ours else "sam", m.x, m.y, m.ang, 0.9, 0.9, Color.WHITE, false)
+
+
+## Corner marks that close in on a plane until a missile locks on to it
+func _draw_lock(now: float) -> void:
+	var p := sim.p
+	if p.prey == null or p.prey.gone or title or sim.dead_for > 0.0:
+		return
+	_plain()
+	var ready := p.lock >= 1.0
+	var col := Color(1, 1, 1, 0.8) if not ready else Color("9fe07a") if p.bomb_wait <= 0.0 else Color("ffd257")
+	var r := p.prey.r + 7.0 + 26.0 * (1.0 - p.lock) + (sin(now * 12.0) * 1.5 if ready else 0.0)
+	for q: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+		var c := Vector2(p.prey.x, p.prey.y) + q * r
+		draw_polyline([c - Vector2(q.x * 11.0, 0), c, c - Vector2(0, q.y * 11.0)], col, 4.0 if ready else 2.5)
+
+
 ## A bridge section comes down under two big parachutes, and candy under a handkerchief.
 func _draw_load(c: Sim.Parcel) -> void:
 	var k := clampf(c.fall / c.full, 0.0, 1.0)
@@ -724,6 +858,11 @@ func _draw_load(c: Sim.Parcel) -> void:
 	var y: float = c.y + Sim.CARGO[sim.mission.cargo].ahead * 0.6 * k * k
 	if sim.mission.cargo == "candy":
 		_put("candy", x, y, sin(c.fall * 7.0) * 0.2, 0.8 + 0.5 * k, 0.8 + 0.5 * k)
+		return
+	if sim.mission.cargo == "clearing":
+		if not c.landed:
+			_put("chute", x, y - 34.0 - 8.0 * k, 0.0, 1.0 + 0.4 * k, 1.0 + 0.4 * k)
+			_put("bigbomb", x, y, 0.0, 0.7 + 0.35 * k, 0.7 + 0.35 * k)
 		return
 	_put("section", x, y, 0.12, 0.85 + 0.35 * k, 0.85 + 0.35 * k)
 	if not c.landed:
@@ -760,7 +899,15 @@ func _draw_bombers() -> void:
 			continue
 		var pic: String = sim.mission.bomber_pic
 		var size: float = sim.mission.bomber_size
+		if sim.mission.hoist and sim.hover > 0.5:   # the cable
+			_plain()
+			for k in sim.pockets:
+				if not k.fed and k.film > 0.0:
+					draw_line(Vector2(b.x + 11.0, b.y - 14.0), Vector2(b.x + 11.0, b.y + 34.0 - 40.0 * absf(fmod(k.film * 2.0, 2.0) - 1.0)), Color("14283c"), 2.0, true)
+					_put("soldier", b.x + 11.0, b.y + 36.0 - 40.0 * absf(fmod(k.film * 2.0, 2.0) - 1.0), 0.0, 1.35, 1.35)
 		_put(pic, b.x, b.y, 0.0, size, size)
+		if pic == "hh53":
+			_rotor(b.x, b.y - 5.0, 40.0)
 		_propellers(pic, b.x, b.y, 0.0, size)
 		if b.flash > 0.0:
 			var t: Texture2D = art.flashes[pic]

@@ -38,7 +38,59 @@ static func plan(sim: Sim, ticks: int) -> Vector2:
 		to = _line(sim, to)
 	if m.brakes:
 		to = _migs(sim, to)
+	if m.missiles == "shrike":
+		to = _weasel(sim, to)
+	if m.missiles == "sparrow" and sim.p.lock >= 1.0 and sim.p.bomb_wait <= 0.0:
+		sim.press(true)
+		sim.press(false)
+	if m.helicopters:
+		to = _lead_in(sim, to)
+	if m.chaff:
+		to = _chaff(sim)
+	return _dodge(sim, to)
+
+
+## Cut across the path of a guided missile that is close.
+static func _dodge(sim: Sim, to: Vector2) -> Vector2:
+	for s in sim.seekers:
+		var here := Vector2(sim.p.x, sim.p.y)
+		if not s.ours and here.distance_to(Vector2(s.x, s.y)) < 120.0:
+			var way := Vector2.from_angle(s.ang)
+			if way.dot(Vector2(180.0, here.y) - here) < 0.0:
+				way = -way
+			return here + way * 100.0
 	return to
+
+
+## Bait the nearest missile site, then fire while its radar is on.
+static func _weasel(sim: Sim, to: Vector2) -> Vector2:
+	var goal: Sim.Foe = null
+	for f in sim.foes:
+		if f.type == "samsite" and f.y > -20.0 and f.y < sim.height - 40.0 and (goal == null or f.left > goal.left):
+			goal = f
+	if goal == null:
+		return to
+	if goal.left > 0.0 and goal.left < Sim.RADAR_ON - 0.3 and sim.p.bomb_wait <= 0.0 and sim.seekers.all(func(s: Sim.Seeker) -> bool: return not s.ours):
+		sim.press(true)
+		sim.press(false)
+	return Vector2(goal.x + (90.0 if goal.x < 180.0 else -90.0), clampf(goal.y + 130.0, sim.height * 0.35, sim.height - 60.0))
+
+
+## Stay just ahead of a cleared landing zone until the helicopters are down in it.
+static func _lead_in(sim: Sim, to: Vector2) -> Vector2:
+	for k in sim.pockets:
+		if k.fed and not k.landed and k.y < sim.height - 40.0:
+			return Vector2(k.x, clampf(k.y - 98.0, sim.height * 0.35, sim.height - 140.0))
+	return to
+
+
+## Fly down the bombers' route, laying chaff in the stretches that missiles can reach.
+static func _chaff(sim: Sim) -> Vector2:
+	var y := sim.p.y + 30.0
+	var want := sim.extras.any(func(e: Sim.Extra) -> bool: return e.kind == "danger" and absf(e.y - y) < e.size + 10.0)
+	if want != sim.action:
+		sim.press(want)
+	return Vector2(sim.corridor(y), sim.height * 0.5)
 
 
 ## Follow the corridor, drop candy on the way, and line up on each runway in time.
