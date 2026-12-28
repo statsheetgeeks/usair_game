@@ -58,6 +58,11 @@ var missiles := ""                     ## the extra button fires these: "shrike"
 var chaff := false                     ## holding the extra button lays a trail that hides the bombers behind you
 var helicopters := false               ## the big bomb opens landing zones, and helicopters follow you to them
 var hoist := false                     ## the flight stops over each type = "pocket" while the helicopter lifts a crew out
+var orbit := false                     ## the plane circles an airfield, and its guns point out of its left side
+var stealth := false                   ## radar only sees the plane in a beam, or while its bomb doors are open
+var identify := false                  ## some planes ahead are friends. No guns, and missiles only after a look
+var night_view := false                ## the ground is dark except where the night camera points
+var bomb_wait := 1.5                   ## seconds before the next bomb is ready
 var level_notes: Array[String] = []    ## what each difficulty changes, if it isn't the usual
 var won_text := ""
 var hints: Array[Dictionary] = []
@@ -71,6 +76,12 @@ func count(type: String) -> int:
 
 ## Whether your own bullets can hurt your side, as told on the Mission Objective page: [heading, text]
 func friendly_fire() -> Array[String]:
+	if identify:
+		return ["New rule: check before you fire", "Some of the planes ahead are on your side, and your missiles can hit them. Shoot down two friends and the mission fails."]
+	if count("homes") > 0:
+		return ["New rule: protect the homes", "Your bombs can hit people's homes. Three bombs that do, and the mission fails."]
+	if unarmed and bombs:
+		return ["No guns on this flight", "Your plane carries only bombs. Stay out of sight instead of fighting."]
 	if unarmed:
 		return ["No guns on this flight", "Your plane can't shoot. Steer clear of danger instead."]
 	if careful:

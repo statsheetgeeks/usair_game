@@ -22,8 +22,14 @@ static func plan(sim: Sim, ticks: int) -> Vector2:
 		to = _turrets(sim, to)
 	if m.roam:
 		to = _escort(sim, to)
+	if m.orbit:
+		return _gunship(sim)
+	if m.radar and m.stealth:
+		to = _around_beams(sim, to)
 	if m.bombs:
 		to = _bombs(sim, to)
+	if sim.tanker:
+		return Vector2(sim.tanker.x, sim.tanker.y + Sim.TANKER_BACK)
 	if m.goal == "ships" and m.ammo == 0:
 		to = _divers(sim, to)
 	if m.goal == "loads":
@@ -40,7 +46,11 @@ static func plan(sim: Sim, ticks: int) -> Vector2:
 		to = _migs(sim, to)
 	if m.missiles == "shrike":
 		to = _weasel(sim, to)
-	if m.missiles == "sparrow" and sim.p.lock >= 1.0 and sim.p.bomb_wait <= 0.0:
+	if m.identify:
+		to = _identify(sim, to)
+	if m.missiles == "maverick":
+		to = _armor(sim, to)
+	if m.missiles in ["sparrow", "maverick"] and not (m.identify and (sim.p.prey == null or sim.p.prey.friend or sim.p.prey.known < 1.0)) and sim.p.lock >= 1.0 and sim.p.bomb_wait <= 0.0:
 		sim.press(true)
 		sim.press(false)
 	if m.helicopters:
@@ -60,6 +70,54 @@ static func _dodge(sim: Sim, to: Vector2) -> Vector2:
 				way = -way
 			return here + way * 100.0
 	return to
+
+
+## Move out along the line from the middle of the airfield through a gun, so that it is in the line of fire.
+static func _gunship(sim: Sim) -> Vector2:
+	var c := sim.field()
+	var here := Vector2(sim.p.x, sim.p.y)
+	var goal: Sim.Foe = null
+	for f in sim.foes:
+		if f.ground and goal == null:
+			goal = f
+	if goal == null:
+		return here
+	var out := Vector2(goal.x, goal.y) - c
+	var way := out.normalized() if out.length() > 20.0 else (here - c).normalized()
+	if goal.type == "bunker" and sim.p.bomb_wait <= 0.0 and sim.bomb_mark().distance_to(Vector2(goal.x, goal.y)) < 40.0:
+		sim.press(true)
+		sim.press(false)
+	var far := out.dot(way) + Sim.SIDE_REACH
+	if absf(c.x + way.x * far - 180.0) > 160.0:   # no room on that side, so fire across the field
+		way = -way
+		far = maxf(60.0, Sim.SIDE_REACH - out.length())
+	return c + way * far
+
+
+## Fly wide of radars.
+static func _around_beams(sim: Sim, to: Vector2) -> Vector2:
+	for f in sim.foes:
+		if f.type == "radar" and f.y > sim.p.y - 260.0 and f.y < sim.p.y + 120.0:
+			to.x = 30.0 if f.x > 180.0 else 330.0
+	return to
+
+
+## Look at the nearest unknown plane, or go after a known enemy.
+static func _identify(sim: Sim, to: Vector2) -> Vector2:
+	var goal: Sim.Foe = null
+	for f in sim.foes:
+		if f.y > 0.0 and f.y < sim.p.y - 50.0 and not (f.friend and f.known >= 1.0) and (goal == null or f.y > goal.y):
+			goal = f
+	return Vector2(goal.x, sim.height * 0.68) if goal else to
+
+
+## Get below the enemy armor that will fire soonest.
+static func _armor(sim: Sim, to: Vector2) -> Vector2:
+	var goal: Sim.Foe = null
+	for f in sim.foes:
+		if f.type in ["t72", "spg"] and f.y > 0.0 and f.y < sim.p.y - 40.0 and (goal == null or f.left < goal.left):
+			goal = f
+	return Vector2(goal.x, clampf(goal.y + 190.0, sim.height * 0.4, sim.height * 0.78)) if goal else to
 
 
 ## Bait the nearest missile site, then fire while its radar is on.
@@ -205,12 +263,17 @@ static func _escort(sim: Sim, to: Vector2) -> Vector2:
 static func _bombs(sim: Sim, to: Vector2) -> Vector2:
 	var goal: Sim.Foe = null
 	for f in sim.foes:
-		if f.type in ["bunker", "bridge"] and f.y > -20.0 and f.y < sim.height - 200.0 and (goal == null or f.y > goal.y):
-			goal = f
+		if f.type in ["bunker", "bridge", "command", "scud"] and f.y > -20.0 and f.y < sim.height - 200.0 and (goal == null or f.y > goal.y):
+			if sim.bombs.all(func(o: Sim.Bomb) -> bool: return Vector2(o.x, o.y).distance_to(Vector2(f.x, f.y)) > 50.0):
+				goal = f
 	if goal == null:
 		return to
-	to = Vector2(goal.x, clampf(goal.y + Sim.BOMB_AHEAD, sim.height * 0.35, sim.height - 60.0))
-	if sim.p.bomb_wait <= 0.0 and sim.bombs.is_empty() and Vector2(sim.p.x, sim.p.y - Sim.BOMB_AHEAD).distance_to(Vector2(goal.x, goal.y)) < 34.0:
+	var aim := Vector2(goal.x, goal.y)
+	for e in sim.extras:   # keep the blast away from homes
+		if e.kind == "homes" and Vector2(e.x, e.y).distance_to(aim) < Sim.HOME_REACH + 44.0:
+			aim += (aim - Vector2(e.x, e.y)).normalized() * 16.0
+	to = Vector2(aim.x, clampf(aim.y + Sim.BOMB_AHEAD, sim.height * 0.35, sim.height - 60.0))
+	if sim.p.bomb_wait <= 0.0 and (sim.bombs.is_empty() or sim.mission.bomb_wait < 1.0) and sim.bomb_mark().distance_to(aim) < (34.0 if aim == Vector2(goal.x, goal.y) else 10.0):
 		sim.press(true)
 		sim.press(false)
 	return to

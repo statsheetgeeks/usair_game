@@ -25,11 +25,19 @@ const MISSIONS := [
 	"res://missions/20_rescue_cover.gd",
 	"res://missions/21_landing_zones.gd",
 	"res://missions/22_linebacker.gd",
+	"res://missions/23_panama.gd",
+	"res://missions/24_nighthawk.gd",
+	"res://missions/25_eagle.gd",
+	"res://missions/26_scud_hunt.gd",
+	"res://missions/27_ground_war.gd",
+	"res://missions/28_deliberate_force.gd",
+	"res://missions/29_allied_force.gd",
 ]
 const CLOSING_AFTER := "res://missions/11_leyte.gd"
 const CHAPTERS := ["Chapter 1\nWorld War I, 1918", "Chapter 2\nWorld War II, 1941 to 1942", "Chapter 3\nWorld War II, 1943 to 1945",
 	"Bonus\nBerlin, 1948 to 1949", "Chapter 4\nKorea, 1950 to 1953", "Chapter 5\nThe Cold War, 1960 to 1964",
-	"Chapter 6\nVietnam, 1966 to 1972"]
+	"Chapter 6\nVietnam, 1966 to 1972",
+	"Chapter 7\nPanama, the Gulf and the Balkans, 1989 to 1999"]
 const TICK := 1.0 / 60.0
 
 enum State { TITLE, BRIEF, PLAY, PAUSED, LOST, WON, CLOSING }
