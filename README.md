@@ -27,7 +27,7 @@ Chapters 1 to 3 are playable from start to finish.
 | --- | --- |
 | 1. Black Thursday | Push the **AIM** stick to point your turrets in any direction |
 | 2. Escort to Berlin | The bombers move. Stop attackers before they get inside the white ring |
-| 3. Normandy | Tap for rockets, hold and let go for a bomb. Bullets bounce off strongpoints and bridges |
+| 3. Normandy | Press **BOMB** when the circle is over a strongpoint or bridge. Bullets bounce off them |
 | 4. Leyte | Shoot down diving planes before they reach the ships |
 
 The chapter ends with a page about Hiroshima and Nagasaki. There is nothing to play on it.

@@ -21,9 +21,9 @@ const DROP_REACH := 46.0       ## how near a group a parcel must land to count
 
 const GUARD_RANGE := 125.0     ## how close attackers must get to a roaming formation before they shoot
 const BOMB_AHEAD := 120.0      ## a bomb lands this far in front of the plane
-const TAP := 0.25              ## a press shorter than this fires rockets, a longer one aims a bomb
-const ROCKET_WAIT := 0.9
-const BOMB_WAIT := 2.2
+const BOMB_REACH := 46.0       ## how wide its blast is
+const BOMB_DAMAGE := 65
+const BOMB_WAIT := 1.5         ## seconds before the next bomb is ready
 
 ## The difficulty levels. Easy is the game as it was first balanced.
 ##   pace   how often enemies shoot      tough     how many hits enemies take
@@ -55,8 +55,6 @@ class Player:
 	var steady := 0.0   ## how well a torpedo run is lined up, 0 to 1
 	var steady_x := 0.0
 	var aim := 0.0      ## where the turrets point: 0 is ahead, clockwise
-	var hold := 0.0     ## how long the extra button has been held
-	var rocket_wait := 0.0
 	var bomb_wait := 0.0
 	var rearm := 0.0    ## progress of a landing, 0 to 1
 
@@ -191,13 +189,12 @@ class Extra:
 	var foe: Foe        ## the bridge over a river
 	var gone := false
 
-## A rocket, or a bomb on its way down
-class Load:
-	var kind := ""
+## A bomb on its way down
+class Bomb:
 	var x := 0.0
 	var y := 0.0
-	var left := 0.0
-	var full := 1.0
+	var left := 0.6     ## seconds until it lands
+	var full := 0.6
 	var gone := false
 
 class Bomber:
@@ -255,7 +252,7 @@ var ships: Array[Ship] = []
 var strips: Array[Strip] = []
 var torpedoes: Array[Torpedo] = []
 var extras: Array[Extra] = []
-var loads: Array[Load] = []
+var bombs: Array[Bomb] = []
 var targets := 0        ## bridges and strongpoints destroyed
 var stick := Vector2.ZERO   ## how the aiming stick is pushed
 var center := Vector2.ZERO  ## the middle of a roaming formation
@@ -333,7 +330,7 @@ func reset(cp := 0, keep := {}) -> void:
 	p.y = height * mission.start_y
 	p.gun = keep.get("gun", 1)
 	p.ammo = mission.ammo
-	for list: Array in [foes, shots, fire, shells, drops, squads, fx, queue, pockets, parcels, bombers, ships, strips, torpedoes, extras, loads]:
+	for list: Array in [foes, shots, fire, shells, drops, squads, fx, queue, pockets, parcels, bombers, ships, strips, torpedoes, extras, bombs]:
 		list.clear()
 	shake = 0.0
 	freeze = 0.0
@@ -385,13 +382,8 @@ func press(down: bool) -> void:
 	if dead_for > 0.0 or won_for > 0.0:
 		action = false
 		return
-	if down and not action:
-		p.hold = 0.0
-	if mission.ordnance and action and not down:
-		if p.hold < TAP:
-			_fire_rockets()
-		else:
-			_drop_bomb()
+	if mission.bombs and down and not action:
+		_drop_bomb()
 	if mission.torpedoes and action and not down:
 		if p.steady >= 1.0 and carrier and carrier.turning == 0.0:
 			_launch()
@@ -492,7 +484,7 @@ func step(dt: float) -> void:
 	_step_strips(dt)
 	_step_carrier(dt)
 	_step_extras(dt)
-	_step_loads(dt)
+	_step_bombs(dt)
 	_step_foes(dt)
 	_step_shots(dt)
 	_step_fire(dt)
@@ -564,11 +556,7 @@ func _fly(dt: float) -> void:
 		_line_up(before, dt)
 	if mission.rear_gunner:
 		_rear_gun(dt)
-	if mission.ordnance:
-		p.rocket_wait -= dt
-		p.bomb_wait -= dt
-		if action:
-			p.hold += dt
+	p.bomb_wait -= dt
 	if p.hp <= 1 and randf() < 0.3:
 		_puff(p.x, p.y, "smoke", 0, 70, 5, 0.6)
 
@@ -643,7 +631,7 @@ func _step_shots(dt: float) -> void:
 				if f.guarded and not f.near:   # fire bullets only work up close
 					_puff(b.x, b.y, "smoke", 0, 30, 3, 0.2)
 					break
-				if Enemies.KIND[f.type].get("armor", 0) > 0:   # bullets bounce off
+				if Enemies.KIND[f.type].get("armored", false):   # bullets bounce off
 					_puff(b.x, b.y, "spark", (randf() - 0.5) * 160.0, 90, 6, 0.15)
 					break
 				f.hp -= 1
@@ -918,71 +906,36 @@ func _defend(b: Bomber, dt: float) -> void:
 			return
 
 
-# ---- Rockets and bombs
-
-func _fire_rockets() -> void:
-	if p.rocket_wait > 0.0:
-		return
-	p.rocket_wait = ROCKET_WAIT
-	sound.emit("drop")
-	for side: float in [-13.0, 13.0]:
-		var o := Load.new()
-		o.kind = "rocket"
-		o.x = p.x + side
-		o.y = p.y - 12.0
-		loads.append(o)
-
+# ---- Bombs
 
 func _drop_bomb() -> void:
 	if p.bomb_wait > 0.0:
-		_say(p.x, p.y - 40.0, "Next bomb isn't ready", -10, 0.8, true)
 		return
 	p.bomb_wait = BOMB_WAIT
 	sound.emit("drop")
-	var o := Load.new()
-	o.kind = "bomb"
+	var o := Bomb.new()
 	o.x = p.x
 	o.y = p.y - BOMB_AHEAD
-	o.left = 0.6
-	o.full = 0.6
-	loads.append(o)
+	bombs.append(o)
 
 
-func _step_loads(dt: float) -> void:
-	for o in loads:
+## A bomb destroys or damages everything on the ground around the spot where it lands.
+func _step_bombs(dt: float) -> void:
+	for o in bombs:
 		o.left -= dt
-		match o.kind:
-			"rocket":
-				o.y -= 400.0 * dt
-				if randf() < 0.7:
-					_puff(o.x, o.y + 14.0, "smoke", 0, 60, 3, 0.35)
-				for f in foes:
-					if not f.gone and f.y > -12.0 and _near(f.x, f.y, o.x, o.y, f.r + 8.0):
-						o.gone = true
-						_boom(o.x, o.y, 0.8)
-						_blast(o.x, o.y, 34.0, 10, 1)
-						break
-			"bomb":
-				o.y += ground_speed * dt
-				if o.left <= 0.0:
-					o.gone = true
-					_boom(o.x, o.y, 2.0)
-					_blast(o.x, o.y, 46.0, 65, 2)
-	loads = loads.filter(func(o: Load) -> bool: return not o.gone and o.y > -30.0)
-
-
-## An explosion hurts everything it touches, unless the armor is too thick for it.
-func _blast(x: float, y: float, reach: float, damage: int, power: int) -> void:
-	for f in foes:
-		if f.gone or (f.ground == false and power == 2) or not _near(f.x, f.y, x, y, reach + f.r * 0.6):
+		o.y += ground_speed * dt
+		if o.left > 0.0:
 			continue
-		if Enemies.KIND[f.type].get("armor", 0) > power:
-			_say(f.x, f.y - 30.0, "Only a bomb will do it", -14, 1.0, true)
-			continue
-		f.hp -= damage
-		f.flash = 0.1
-		if f.hp <= 0:
-			_kill(f)
+		o.gone = true
+		_boom(o.x, o.y, 2.0)
+		for f in foes:
+			if f.gone or not f.ground or not _near(f.x, f.y, o.x, o.y, BOMB_REACH + f.r * 0.6):
+				continue
+			f.hp -= BOMB_DAMAGE
+			f.flash = 0.1
+			if f.hp <= 0:
+				_kill(f)
+	bombs = bombs.filter(func(o: Bomb) -> bool: return not o.gone)
 
 
 func _step_extras(dt: float) -> void:

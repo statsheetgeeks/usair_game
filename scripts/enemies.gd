@@ -2,7 +2,7 @@ class_name Enemies extends RefCounted
 ## Every enemy's strength, size and score.
 ##   hp      hits to destroy          r     size, as a radius
 ##   points  score                    ground  moves with the ground instead of flying
-##   armor   1 = bullets do nothing, 2 = only bombs work
+##   armored bullets bounce off, so it takes a bomb
 ##   gun     picture that turns to face the player
 
 const KIND := {
@@ -14,8 +14,8 @@ const KIND := {
 	"flak": {"hp": 15, "r": 25.0, "points": 500, "ground": true, "gun": "flak_gun"},
 	"val": {"hp": 6, "r": 19.0, "points": 200},
 	"diver": {"hp": 4, "r": 18.0, "points": 300},
-	"bunker": {"hp": 30, "r": 27.0, "points": 600, "ground": true, "armor": 1},
-	"bridge": {"hp": 50, "r": 30.0, "points": 1000, "ground": true, "armor": 2},
+	"bunker": {"hp": 30, "r": 27.0, "points": 600, "ground": true, "armored": true},
+	"bridge": {"hp": 50, "r": 30.0, "points": 1000, "ground": true, "armored": true},
 	"truck": {"hp": 8, "r": 17.0, "points": 200, "ground": true},
 	"destroyer": {"hp": 34, "r": 26.0, "points": 800, "ground": true},
 }

@@ -19,6 +19,9 @@ func _initialize() -> void:
 
 
 func _check_mission(path: String) -> void:
+	if not load(path).can_instantiate():
+		_expect(false, "the mission file loads without errors: " + path)
+		return
 	for level in Sim.LEVELS:
 		_fly(path, level)
 
@@ -63,6 +66,27 @@ func _fly(path: String, level: Dictionary) -> void:
 	_expect(ended[0] == "lost", "being shot down ends the attempt")
 	sim.retry()
 	_expect(sim.p.hp == Sim.HEALTH and sim.hits == 3, "a retry repairs the plane and remembers the hits")
+
+	if sim.mission.bombs:
+		for type: String in ["bunker", "bridge"]:
+			sim.reset()
+			sim._make({"type": type, "x": 200.0}, 0)
+			var f := sim.foes[0]
+			f.y = 300.0
+			var full := f.hp
+			var b := Sim.Shot.new()
+			b.x = f.x
+			b.y = f.y
+			sim.shots.append(b)
+			sim._step_shots(TICK)
+			_expect(f.hp == full and b.gone, "bullets bounce off a " + type)
+			sim._place(f.x, f.y + Sim.BOMB_AHEAD)
+			sim.press(true)
+			sim.press(false)
+			for i in 45:
+				sim._step_bombs(TICK)
+			_expect(f.gone, "one bomb destroys a " + type)
+		sim.start_over()
 
 	# Upgrades and repairs never go past their limits
 	for kind: String in ["repair", "crate"]:

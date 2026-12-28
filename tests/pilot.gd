@@ -22,8 +22,8 @@ static func plan(sim: Sim, ticks: int) -> Vector2:
 		to = _turrets(sim, to)
 	if m.roam:
 		to = _escort(sim, to)
-	if m.ordnance:
-		to = _ordnance(sim, to)
+	if m.bombs:
+		to = _bombs(sim, to)
 	if m.goal == "ships" and m.ammo == 0:
 		to = _divers(sim, to)
 	return to
@@ -52,26 +52,18 @@ static func _escort(sim: Sim, to: Vector2) -> Vector2:
 	return to
 
 
-## Rockets for strongpoints, bombs for bridges.
-static func _ordnance(sim: Sim, to: Vector2) -> Vector2:
+## Put the bomb circle over the nearest strongpoint or bridge, and drop when it gets there.
+static func _bombs(sim: Sim, to: Vector2) -> Vector2:
 	var goal: Sim.Foe = null
 	for f in sim.foes:
 		if f.type in ["bunker", "bridge"] and f.y > -20.0 and f.y < sim.height - 200.0 and (goal == null or f.y > goal.y):
 			goal = f
 	if goal == null:
-		if sim.action:
-			sim.press(false)
 		return to
-	to = Vector2(goal.x, clampf(goal.y + Sim.BOMB_AHEAD + 30.0, sim.height * 0.35, sim.height - 60.0))
-	var lined_up := absf(sim.p.x - goal.x) < 14.0
-	if goal.type == "bunker" and lined_up and sim.p.rocket_wait <= 0.0 and not sim.action:
+	to = Vector2(goal.x, clampf(goal.y + Sim.BOMB_AHEAD, sim.height * 0.35, sim.height - 60.0))
+	if sim.p.bomb_wait <= 0.0 and sim.bombs.is_empty() and Vector2(sim.p.x, sim.p.y - Sim.BOMB_AHEAD).distance_to(Vector2(goal.x, goal.y)) < 34.0:
 		sim.press(true)
 		sim.press(false)
-	elif goal.type == "bridge" and sim.p.bomb_wait <= 0.0:
-		if not sim.action:
-			sim.press(true)
-		elif sim.p.hold > 0.4 and lined_up and absf(sim.p.y - Sim.BOMB_AHEAD - goal.y - 33.0) < 30.0:
-			sim.press(false)
 	return to
 
 

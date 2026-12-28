@@ -77,7 +77,7 @@ func _draw() -> void:
 	for d in sim.drops:
 		_put(d.kind, d.x, d.y, sin(d.age * 3.0) * 0.15, 1.1, 1.1)
 	_draw_parcels()
-	_draw_loads()
+	_draw_bombs()
 	_draw_friends()
 	_draw_bombers()
 	_draw_foes()
@@ -244,26 +244,26 @@ func _draw_friends() -> void:
 			_propellers(e.pic, e.x, e.y, bank * 0.5, e.size)
 
 
-## Rockets, falling bombs, and where a bomb will land
-func _draw_loads() -> void:
-	for o in sim.loads:
-		if o.kind == "rocket":
-			_put("rocket", o.x, o.y)
-			continue
+func _draw_bombs() -> void:
+	for o in sim.bombs:
 		var k := clampf(o.left / o.full, 0.0, 1.0)
 		_put("bomb", o.x, o.y + Sim.BOMB_AHEAD * 0.7 * k * k, 0.0, 0.8 + 0.6 * k, 0.8 + 0.6 * k)
 
 
+## The circle where a bomb would land. It is green when a bomb is ready, and fills up while the next one is loaded.
 func _draw_sights() -> void:
 	var p := sim.p
-	if sim.dead_for > 0.0 or sim.won_for > 0.0 or title:
+	if not sim.mission.bombs or sim.dead_for > 0.0 or sim.won_for > 0.0 or title:
 		return
 	_plain()
-	if sim.mission.ordnance and sim.action and p.hold >= Sim.TAP:
-		var ready := p.bomb_wait <= 0.0
-		var c := Vector2(p.x, p.y - Sim.BOMB_AHEAD)
-		draw_arc(c, 46.0, 0, TAU, 48, Color("9fe07a") if ready else Color(1, 1, 1, 0.4), 3.0, true)
-		_oval(c.x, c.y, 3.5, 3.5, Color("9fe07a") if ready else Color(1, 1, 1, 0.4))
+	var c := Vector2(p.x, p.y - Sim.BOMB_AHEAD)
+	var green := Color("9fe07a")
+	if p.bomb_wait <= 0.0:
+		draw_arc(c, Sim.BOMB_REACH, 0, TAU, 48, green, 3.0, true)
+		_oval(c.x, c.y, 3.5, 3.5, green)
+	else:
+		draw_arc(c, Sim.BOMB_REACH, 0, TAU, 48, Color(1, 1, 1, 0.35), 2.0, true)
+		draw_arc(c, Sim.BOMB_REACH, -PI / 2.0, -PI / 2.0 + TAU * (1.0 - p.bomb_wait / Sim.BOMB_WAIT), 48, Color(1, 1, 1, 0.8), 3.0, true)
 
 
 ## A line of dots shows where the turrets point

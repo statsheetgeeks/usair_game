@@ -1,7 +1,7 @@
 extends Mission
 ## CHAPTER 3, MISSION 3: Normandy, June 1944.
-## New skill: rockets and bombs. Bullets bounce off strongpoints (type = "bunker"), and only a bomb
-## can bring down a bridge. Bridges and trucks place themselves on the road, so they need no x.
+## New skill: dropping bombs. Bullets bounce off strongpoints (type = "bunker") and bridges, so it
+## takes a bomb. Bridges and trucks place themselves on the road, so they need no x.
 
 
 func _init() -> void:
@@ -14,9 +14,9 @@ func _init() -> void:
 		"Knock out strongpoints and free the squads they have pinned down",
 	]
 	guide = [
-		["button", "Tap for two rockets. Hold until the circle is over the target, then let go to drop a bomb."],
-		["bunker", "Bullets bounce off strongpoints. Use rockets or a bomb."],
-		["bridge", "Only a bomb can bring down a bridge."],
+		["button", "The circle ahead of you shows where a bomb will land. Press BOMB when it is over the target."],
+		["bunker", "Bullets bounce off strongpoints. One bomb destroys them."],
+		["bridge", "Bomb the bridges too. If you miss the last one, you circle around for another pass."],
 		["truck", "Trucks don't shoot back. Your guns are enough."],
 	]
 	won_title = "The road is open"
@@ -25,8 +25,8 @@ func _init() -> void:
 	goal_label = "Targets"
 	plane = "p47"
 	handling = 1.0
-	ordnance = true
-	action = "ROCKET\nBOMB"
+	bombs = true
+	action = "BOMB"
 	altitude = 0.6
 	start_y = 0.74
 	skins = {"scout": "bf109", "twoseater": "me110"}
@@ -34,12 +34,12 @@ func _init() -> void:
 	ground_loop = Vector2i(3, 10)
 	light = Color(0.95, 0.97, 0.97)
 	bullet_speed = 1.2
-	pace = 1.25
+	pace = 1.3
 	checkpoints = [0.0, 42.0, 84.0]
 	hints = [
 		{"t": 0.4, "text": "Follow the road inland."},
-		{"t": 7.5, "text": "Strongpoint ahead. Tap the red button for rockets.", "keys": "Strongpoint ahead. Tap Space for rockets."},
-		{"t": 20.0, "text": "Hold the button until the circle is on the bridge. Then let go.", "keys": "Hold Space until the circle is on the bridge. Then let go."},
+		{"t": 7.5, "text": "Strongpoint ahead. Press BOMB when the green circle is over it.", "keys": "Strongpoint ahead. Press Space when the green circle is over it."},
+		{"t": 20.0, "text": "Bridge ahead. Bomb it."},
 	]
 	waves = [
 		{"t": 5, "type": "nest", "x": 90},

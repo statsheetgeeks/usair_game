@@ -10,7 +10,7 @@ const MARKINGS := "generic"
 const SCALE := 3.0
 const NAMES := ["player", "wingman", "dh4", "bomber", "clearing", "parcel", "chute",
 	"p40", "p400", "b26", "zero", "val", "kate", "ship", "destroyer", "carrier", "strip", "torpedo",
-	"b17", "p51", "p47", "p38", "bf109", "fw190", "me110", "bunker", "bridge", "truck", "bomb", "rocket", "scout", "twoseater", "ace", "balloon", "nest", "nest_gun", "flak", "flak_gun",
+	"b17", "p51", "p47", "p38", "bf109", "fw190", "me110", "bunker", "bridge", "truck", "bomb", "scout", "twoseater", "ace", "balloon", "nest", "nest_gun", "flak", "flak_gun",
 	"wreck", "soldier", "crate", "repair", "cloud", "dot", "bullet"]
 
 var sprites := {}
