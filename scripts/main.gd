@@ -14,9 +14,14 @@ const MISSIONS := [
 	"res://missions/09_escort_to_berlin.gd",
 	"res://missions/10_normandy.gd",
 	"res://missions/11_leyte.gd",
+	"res://missions/12_berlin_airlift.gd",
+	"res://missions/13_pusan.gd",
+	"res://missions/14_chosin.gd",
+	"res://missions/15_mig_alley.gd",
 ]
 const CLOSING_AFTER := "res://missions/11_leyte.gd"
-const CHAPTERS := ["World War I, 1918", "World War II, 1941 to 1942", "World War II, 1943 to 1945"]
+const CHAPTERS := ["Chapter 1\nWorld War I, 1918", "Chapter 2\nWorld War II, 1941 to 1942", "Chapter 3\nWorld War II, 1943 to 1945",
+	"Bonus\nBerlin, 1948 to 1949", "Chapter 4\nKorea, 1950 to 1953"]
 const TICK := 1.0 / 60.0
 
 enum State { TITLE, BRIEF, PLAY, PAUSED, LOST, WON, CLOSING }
@@ -80,6 +85,7 @@ func _choose(i: int) -> void:
 	sim.lost.connect(_on_lost)
 	sim.won.connect(_on_won)
 	view.art.load_ground(missions[i].ground)
+	sound.jet(missions[i].brakes)
 	view.sim = sim
 	screens.brief(missions[i])
 	_set_level(mini(level, open_levels(i) - 1))
@@ -279,7 +285,9 @@ func _on_chosen(i: int) -> void:
 
 ## After Leyte comes the page that closes chapter 3, and otherwise the next mission.
 func _on_next() -> void:
-	if MISSIONS[current] == CLOSING_AFTER:
+	if state == State.CLOSING:
+		_on_chosen(MISSIONS.find(CLOSING_AFTER) + 1)
+	elif MISSIONS[current] == CLOSING_AFTER:
 		_show(State.CLOSING)
 	else:
 		_on_chosen(current + 1)

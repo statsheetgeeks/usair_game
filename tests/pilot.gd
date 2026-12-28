@@ -26,6 +26,63 @@ static func plan(sim: Sim, ticks: int) -> Vector2:
 		to = _bombs(sim, to)
 	if m.goal == "ships" and m.ammo == 0:
 		to = _divers(sim, to)
+	if m.goal == "loads":
+		to = _airlift(sim)
+	elif m.cargo:
+		to = _cargo(sim, to)
+	if m.goal == "line":
+		to = _line(sim, to)
+	if m.brakes:
+		to = _migs(sim, to)
+	return to
+
+
+## Follow the corridor, drop candy on the way, and line up on each runway in time.
+static func _airlift(sim: Sim) -> Vector2:
+	var to := Vector2(sim.corridor(sim.p.y), sim.height * 0.72)
+	to = _cargo(sim, to)
+	for s in sim.strips:
+		if not s.used and s.y > sim.p.y - 330.0:
+			to = Vector2(s.x, sim.height * 0.72)
+	return to
+
+
+## Bring the circle over the nearest people waiting, wind and all, and drop.
+static func _cargo(sim: Sim, to: Vector2) -> Vector2:
+	var goal: Sim.Pocket = null
+	var kind: Dictionary = Sim.CARGO[sim.mission.cargo]
+	for k in sim.pockets:
+		if not k.fed and k.y > -20.0 and k.y < sim.height - 150.0 and (goal == null or k.y > goal.y):
+			goal = k
+	if goal == null:
+		return to
+	to = Vector2(goal.x - sim.gust(), clampf(goal.y + kind.ahead, sim.height * 0.35, sim.height - 60.0))
+	if sim.p.bomb_wait <= 0.0 and sim.parcels.all(func(c: Sim.Parcel) -> bool: return c.landed) and sim.cargo_mark().distance_to(Vector2(goal.x, goal.y)) < 20.0:
+		sim.press(true)
+		sim.press(false)
+	return to
+
+
+## Go to the troops with the least time left.
+static func _line(sim: Sim, to: Vector2) -> Vector2:
+	var goal: Sim.Foe = null
+	for f in sim.foes:
+		if f.type == "tank" and f.squad and f.y > -10.0 and (goal == null or f.left < goal.left):
+			goal = f
+	if goal:
+		to = Vector2(goal.x, clampf(goal.y + 170.0, sim.height * 0.4, sim.height - 60.0))
+	return to
+
+
+## Brake when a MiG is behind, then get behind it.
+static func _migs(sim: Sim, to: Vector2) -> Vector2:
+	to.y = sim.height * 0.56
+	for f in sim.foes:
+		if f.type == "mig" and f.wait > 0.0 and f.y < sim.p.y:
+			to.x = f.x
+	if sim.p.bomb_wait <= 0.0 and sim.foes.any(func(f: Sim.Foe) -> bool: return f.type == "mig" and f.wait == 0.0 and f.age > 2.0 and f.y - sim.p.y < 230.0):
+		sim.press(true)
+		sim.press(false)
 	return to
 
 

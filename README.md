@@ -2,7 +2,7 @@
 
 A vertical scrolling plane shooter for phones, made with [Godot](https://godotengine.org) 4.8. Android comes first and iPhone later.
 
-Chapters 1 to 3 are playable from start to finish.
+Chapters 1 to 4 and one bonus mission are playable from start to finish.
 
 **Chapter 1: World War I, 1918**
 
@@ -31,6 +31,20 @@ Chapters 1 to 3 are playable from start to finish.
 | 4. Leyte | Shoot down diving planes before they reach the ships |
 
 The chapter ends with a page about Hiroshima and Nagasaki. There is nothing to play on it.
+
+**Bonus: Berlin, 1948 to 1949**
+
+| Mission | What's new |
+| --- | --- |
+| Berlin Airlift | No guns. Stay in the corridor, hold the middle of each runway to land, and press **CANDY** over the children |
+
+**Chapter 4: Korea, 1950 to 1953**
+
+| Mission | What's new |
+| --- | --- |
+| 1. Pusan | Several calls for help at once. Go first to the troops with the least time left |
+| 2. Chosin | Press **DROP** to land bridge sections in a crosswind that moves the circle and the plane |
+| 3. MiG Alley | Enemies come from behind. Press **BRAKE** so they fly past you, and watch your fuel |
 
 Every mission is open from the start while the game is being tested. A Mission Objective page comes before each one, with the story, what to do, how to fly it, and whether your bullets can hurt your own side.
 

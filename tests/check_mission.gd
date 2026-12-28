@@ -88,6 +88,21 @@ func _fly(path: String, level: Dictionary) -> void:
 			_expect(f.gone, "one bomb destroys a " + type)
 		sim.start_over()
 
+	if m.unarmed:
+		sim.reset()
+		for i in 120:
+			sim.p.safe = 10.0
+			sim.step(TICK)
+		_expect(sim.shots.is_empty(), "a plane without guns never fires")
+	if m.cargo:
+		_check_cargo(sim)
+	if m.goal == "loads":
+		_check_landing(sim)
+	if m.goal == "line":
+		_check_line(sim)
+	if m.brakes:
+		_check_brakes(sim)
+
 	# Upgrades and repairs never go past their limits
 	for kind: String in ["repair", "crate"]:
 		for i in 6:
@@ -98,6 +113,83 @@ func _fly(path: String, level: Dictionary) -> void:
 			sim.drops.append(d)
 	sim.step(TICK)
 	_expect(sim.p.hp == Sim.HEALTH and sim.p.gun == Sim.MAX_GUN, "health and guns stay within their limits")
+
+
+## A load comes down in the circle that was showing when it was dropped, whatever the wind does.
+func _check_cargo(sim: Sim) -> void:
+	for wind_at: float in [1.0, 3.5, 9.0]:
+		sim.reset()
+		sim.elapsed = wind_at
+		sim._place(180.0, 500.0)
+		sim._make({"type": "pocket", "x": 0.0}, 0)
+		var k := sim.pockets[0]
+		k.x = sim.cargo_mark().x
+		k.y = sim.cargo_mark().y
+		sim.press(true)
+		sim.press(false)
+		for i in 180:
+			sim.elapsed += TICK
+			sim._step_supplies(TICK)
+		_expect(k.fed, "a load lands in the circle with a wind of %d" % roundi(sim.gust()))
+	sim.start_over()
+
+
+func _check_landing(sim: Sim) -> void:
+	for off: float in [0.0, 40.0]:
+		sim.reset()
+		sim._make({"type": "runway", "x": 180.0}, 0)
+		for i in 1500:
+			sim._place(180.0 + off, 550.0)
+			sim._step_runways(TICK)
+			sim.ground_speed = sim.mission.scroll
+		_expect(sim.loads == (1 if off == 0.0 else 0), "%s runway: %d landed" % ["on the middle of the" if off == 0.0 else "beside the", sim.loads])
+	sim.reset()
+	sim._place(20.0, 500.0)
+	for i in 90:
+		sim._keep_inside(TICK)
+	_expect(not sim.shells.is_empty(), "guns open up outside the corridor")
+	sim.start_over()
+
+
+func _check_line(sim: Sim) -> void:
+	sim.reset()
+	for i in Sim.LOST_LIMIT:
+		_expect(sim.failed == "", "the mission goes on after %d breaks" % i)
+		sim._make({"type": "tank", "x": 180.0, "secs": 1.0}, 0)
+		var f: Sim.Foe = sim.foes[-1]
+		f.y = 100.0
+		for n in 90:
+			sim._advance(f, TICK)
+	_expect(sim.failed != "", "%d breaks in the line lose the mission" % Sim.LOST_LIMIT)
+	sim.retry()
+	_expect(sim.broken == 0 and sim.failed == "", "a retry starts with the line whole")
+	sim.start_over()
+
+
+func _check_brakes(sim: Sim) -> void:
+	sim.reset()
+	sim._make({"type": "mig", "x": 180.0}, 0)
+	var f := sim.foes[0]
+	for i in 240:
+		sim._chase(f, TICK)
+	_expect(f.y > sim.p.y and sim.tailed(), "a MiG settles in behind")
+	sim.press(true)
+	sim.press(false)
+	for i in 120:
+		sim._chase(f, TICK)
+	_expect(f.y < sim.p.y - 60.0, "the brake sends it past")
+	var left := sim.p.fuel
+	sim.press(true)
+	_expect(sim.p.fuel == left, "the brake needs a moment before it works again")
+	sim.reset()
+	sim.p.fuel = 0.001
+	for i in 30:
+		sim.step(TICK)
+	_expect(sim.failed != "", "running out of fuel loses the mission")
+	for cp in sim.mission.checkpoints.size():
+		sim.reset(cp, {"fuel": 0.01} if cp else {})
+		_expect(sim.p.fuel * sim.mission.fuel > sim.mission.waves[-1].t - sim.time + 5.0, "checkpoint %d leaves enough fuel to get home" % cp)
+	sim.start_over()
 
 
 ## Each difficulty changes what the Mission Objective page says it changes, by that much.
@@ -153,7 +245,7 @@ func _pilot(sim: Sim, ticks: int) -> void:
 func _check_markings() -> void:
 	print("markings")
 	for folder in DirAccess.get_directories_at("res://art/markings"):
-		for plane: String in ["player", "wingman", "dh4", "bomber", "p40", "p400", "b26", "b17", "p51", "p47", "p38", "bf109", "fw190", "me110", "zero", "val", "kate", "scout", "twoseater", "ace", "balloon"]:
+		for plane: String in ["player", "wingman", "dh4", "bomber", "p40", "p400", "b26", "b17", "p51", "p47", "p38", "bf109", "fw190", "me110", "zero", "val", "kate", "c54", "c119", "t6", "yak", "f86", "mig15", "f84", "scout", "twoseater", "ace", "balloon"]:
 			var mark := "res://art/markings/%s/%s.png" % [folder, plane]
 			var fits: bool = ResourceLoader.exists(mark) and load(mark).get_size() == load("res://art/sprites/%s.png" % plane).get_size()
 			_expect(fits, "%s markings fit the %s" % [folder, plane])

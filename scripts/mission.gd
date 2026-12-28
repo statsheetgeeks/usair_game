@@ -43,6 +43,14 @@ var roam := false                      ## the formation wanders, so formation is
 var gunners := false                   ## the friendly bombers shoot back at enemies close to them
 var turrets := false                   ## the extra button is a stick that aims the guns in any direction
 var bombs := false                     ## the extra button drops a bomb ahead of the plane
+var unarmed := false                   ## the plane has no guns, and planes in the way don't shoot either
+var corridor := 0.0                    ## half the width of the air corridor to stay inside, or 0 for none
+var cargo := ""                        ## the extra button drops this at once: "candy" or "section" (a piece of a bridge)
+var wind := 0.0                        ## the strongest crosswind, as how far it carries a load before it lands
+var fuel := 0.0                        ## how many seconds a full tank lasts, or 0 for no limit
+var brakes := false                    ## the extra button is the speed brake, which makes a plane behind you shoot past
+var floor_y := 1.0                     ## how far down the screen the plane may go, to leave room for planes behind it
+var level_notes: Array[String] = []    ## what each difficulty changes, if it isn't the usual
 var won_text := ""
 var hints: Array[Dictionary] = []
 var waves: Array[Dictionary] = []
@@ -55,9 +63,16 @@ func count(type: String) -> int:
 
 ## Whether your own bullets can hurt your side, as told on the Mission Objective page: [heading, text]
 func friendly_fire() -> Array[String]:
+	if unarmed:
+		return ["No guns on this flight", "Your plane can't shoot. Steer clear of danger instead."]
 	if careful:
 		return ["New rule: friendly fire is on", "Unlike the missions before this one, your bullets can hit your own troops here. Three bursts into the Marines and the mission fails."]
 	return ["Friendly fire is off", "Your bullets can't hurt your own side here."]
+
+
+## How many planes of one kind the mission sends, counting every plane in each wave
+func total(type: String) -> int:
+	return waves.reduce(func(n: int, w: Dictionary) -> int: return n + (w.get("n", 1) if w.type == type else 0), 0)
 
 
 ## The second medal is different in each mission: [earned, description]. The other two are always

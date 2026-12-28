@@ -78,6 +78,26 @@ const ART = (() => {
     const g = o.glass || 11; rr(c, -3.1, -5, 6.2, g, 3, '#14202a'); rr(c, -2.2, -4, 4.4, g - 2, 2, '#7fb2c9'); c.fillStyle = 'rgba(255,255,255,.65)'; c.fillRect(-1.5, -3.4, 1.2, g - 4); c.fillStyle = '#22313c'; c.fillRect(-2.2, g * .3 - 4, 4.4, .9);
     if (o.gunner) { ell(c, 0, g + 1, 3, 3, '#14202a'); c.fillStyle = '#111'; c.fillRect(-.8, g + 1, 1.6, 8); }
   }
+  // A jet seen from above, nose up. sweep is how far the wingtips are swept back.
+  function jet(c, o) {
+    const s = o.span, L = o.len, line = '#1d1a16', m = o.marks[layer];
+    if (layer !== 'base') { m.mark(c, -s * .66, -5 + o.sweep * .66 + o.chord * .4); m.mark(c, s * .66, -5 + o.sweep * .66 + o.chord * .4); return; }
+    const shape = (pts, fill) => { c.beginPath(); pts.forEach(p => p.length === 2 ? c.lineTo(...p) : c.quadraticCurveTo(...p)); c.closePath(); c.lineWidth = 1.7; c.lineJoin = 'round'; c.strokeStyle = line; c.stroke(); c.fillStyle = fill; c.fill(); };
+    const wing = (y, sp, sw, d) => {
+      shape([[0, y - d * .2], [sp, y + sw], [sp, y + sw + d * .5], [0, y + d], [-sp, y + sw + d * .5], [-sp, y + sw]], o.wing); c.save(); c.clip();
+      c.strokeStyle = 'rgba(255,255,255,.45)'; c.lineWidth = 2.4; c.beginPath(); c.moveTo(-sp, y + sw + 1); c.lineTo(0, y - d * .2 + 1); c.lineTo(sp, y + sw + 1); c.stroke();
+      c.strokeStyle = 'rgba(0,0,0,.24)'; c.lineWidth = d * .4; c.beginPath(); c.moveTo(-sp, y + sw + d * .5); c.lineTo(0, y + d); c.lineTo(sp, y + sw + d * .5); c.stroke(); c.restore();
+    };
+    wing(-7, s, o.sweep, o.chord);
+    if (o.tanks) [-1, 1].forEach(q => { rr(c, q * s - 2.6, -10 + o.sweep, 5.2, 21, 2.6, line); rr(c, q * s - 1.7, -9 + o.sweep, 3.4, 19, 1.7, o.body); });
+    wing(L * .66, s * .4, o.sweep * .4, o.chord * .5);
+    const w = o.wide || 5;
+    shape([[-w * .62, -L], [w * .62, -L], [w * 1.2, -L * .5, w, 2], [w * .6, L], [-w * .6, L], [-w, 2], [-w * 1.2, -L * .5, -w * .62, -L]], o.body);
+    c.save(); c.clip(); c.fillStyle = 'rgba(255,255,255,.3)'; c.fillRect(-w * .8, -L, w * .6, L * 2); c.fillStyle = o.nose; c.fillRect(-w - 2, -L + 3, w * 2 + 4, 4); c.fillStyle = '#2a2622'; c.fillRect(-w, L - 3.5, w * 2, 4); c.restore();
+    ell(c, 0, -L + .8, w * .52, 1.7, '#14181b');   // the air intake
+    c.fillStyle = line; c.fillRect(-1.1, L * .4, 2.2, L * .52); c.fillStyle = o.tail; c.fillRect(-.7, L * .44, 1.4, L * .44);
+    rr(c, -2.9, -L * .52, 5.8, 11, 2.9, '#14202a'); rr(c, -2, -L * .52 + 1, 4, 9, 2, '#7fb2c9'); c.fillStyle = 'rgba(255,255,255,.65)'; c.fillRect(-1.3, -L * .52 + 2, 1.1, 6);
+  }
   // Ships from above, bow up
   function hull(c, w, h, deck, side) {
     c.beginPath(); c.moveTo(0, -h / 2); c.quadraticCurveTo(w * .5, -h * .28, w / 2, -h * .08); c.lineTo(w * .44, h * .42); c.quadraticCurveTo(0, h * .54, -w * .44, h * .42); c.lineTo(-w / 2, -h * .08); c.quadraticCurveTo(-w * .5, -h * .28, 0, -h / 2); c.closePath();
@@ -87,6 +107,8 @@ const ART = (() => {
   const US = { generic: { mark: own }, historic: { mark: (c, x, y) => { ell(c, x, y, 5.6, 5.6, '#1f3f73'); c.fillStyle = '#fff'; c.beginPath(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, q = i % 2 ? 2 : 5.2; c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } c.fill(); } } };
   const JAPAN = { generic: { mark: foe }, historic: { mark: (c, x, y) => ell(c, x, y, 5.2, 5.2, '#c0272d') } };
   const GERMAN = { generic: { mark: foe }, historic: { mark: cross } };
+  const star = (c, x, y) => { c.fillStyle = '#fff'; ell(c, x, y, 5.6, 5.6, '#fff'); c.fillStyle = '#c0272d'; c.beginPath(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, q = i % 2 ? 2 : 5; c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } c.fill(); };
+  const SOVIET = { generic: { mark: foe }, historic: { mark: star } };
   // Black and white stripes painted on Allied planes for the Normandy landings
   const bands = c => [0, 1, 2, 3, 4].forEach(i => { c.fillStyle = i % 2 ? '#1c1c1c' : '#f3f1ea'; [-1, 1].forEach(q => c.fillRect(q * (11 + i * 2.2) - 1.1, -9, 2.2, 14)); });
   const STRIPED = { generic: { mark: own }, historic: { mark: (c, x, y) => { if (x < 0) bands(c); US.historic.mark(c, x, y); } } };
@@ -130,6 +152,20 @@ const ART = (() => {
     bf109: sprite(64, 60, c => monoplane(c, { span: 27, chord: 11, len: 22, engines: [0], wing: '#7b8790', body: '#93a0a8', nose: '#d9a83a', tail: '#5c676f', marks: GERMAN, glass: 9 })),
     fw190: sprite(66, 62, c => monoplane(c, { span: 28, chord: 13, len: 22, wide: 6.6, engines: [0], wing: '#6d7466', body: '#858d7c', nose: '#c4452f', tail: '#525849', marks: GERMAN, glass: 9 })),
     me110: sprite(92, 72, c => { c.scale(1.08, 1.08); monoplane(c, { span: 39, chord: 13, len: 27, engines: [-14, 14], wing: '#68737b', body: '#808c94', nose: '#2c3236', tail: '#4e585f', marks: GERMAN, gunner: true, glass: 15 }); }),
+    c54: sprite(116, 96, c => { c.scale(1.12, 1.12); monoplane(c, { span: 47, chord: 13, len: 34, wide: 7, engines: [-29, -15, 15, 29], wing: '#aeb7ba', body: '#cdd5d7', nose: '#2563a8', tail: '#97a2a7', marks: US, glass: 6 }); }),
+    c119: sprite(116, 84, c => { c.scale(1.14, 1.14); monoplane(c, { span: 46, chord: 13, len: 19, wide: 8.4, engines: [], booms: [-16, 16], wing: '#aab3b5', body: '#c6cecf', nose: '#d9a83a', tail: '#8f9a9f', marks: US, glass: 6 }); }),
+    t6: sprite(72, 64, c => monoplane(c, { span: 30, chord: 12, len: 21, engines: [0], wing: '#c9a63e', body: '#dcbb55', nose: '#4a5157', tail: '#a98a30', marks: US, glass: 16 })),
+    yak: sprite(62, 58, c => monoplane(c, { span: 26, chord: 11, len: 21, engines: [0], wing: '#7d8a83', body: '#94a19a', nose: '#c4452f', tail: '#c4452f', marks: SOVIET, glass: 9 })),
+    f86: sprite(70, 76, c => { c.translate(0, -2); jet(c, { span: 29, len: 28, sweep: 17, chord: 14, wide: 5.6, wing: '#b9c2c6', body: '#d5dcdf', nose: '#d9a83a', tail: '#d9a83a', marks: US }); }),
+    mig15: sprite(64, 66, c => { c.translate(0, -2); jet(c, { span: 26, len: 23, sweep: 18, chord: 13, wide: 6, wing: '#8f9896', body: '#a8b1ae', nose: '#c4342a', tail: '#c4342a', marks: SOVIET }); }),
+    f84: sprite(76, 72, c => jet(c, { span: 30, len: 28, sweep: 3, chord: 13, wide: 5.6, wing: '#aeb7ba', body: '#c8d0d3', nose: '#2563a8', tail: '#2563a8', marks: US, tanks: true })),
+    // Tanks drive down the screen, toward the troops they are attacking
+    tank: sprite(48, 72, c => { ell(c, 3, 2, 18, 25, 'rgba(20,25,10,.4)'); [-1, 1].forEach(q => { rr(c, q * 13 - 4.5, -23, 9, 44, 3, '#1d1a16'); c.fillStyle = '#4b4a3d'; for (let y = -20; y < 19; y += 5) c.fillRect(q * 13 - 3.3, y, 6.6, 2.6); }); rr(c, -10, -22, 20, 41, 3, '#1d1a16'); rr(c, -8.8, -20.8, 17.6, 38.6, 2, '#5d6a41'); rr(c, -8.8, -20.8, 17.6, 9, 2, '#4a5534'); c.fillStyle = '#1d1a16'; c.fillRect(-2.4, 6, 4.8, 27); c.fillStyle = '#77845a'; c.fillRect(-1.3, 6, 2.6, 26); ell(c, 0, 0, 10, 11, '#1d1a16'); ell(c, 0, 0, 8.8, 9.8, '#6f7d4f'); ell(c, -2, -3, 4.6, 4.2, '#8b9a68'); ell(c, 3, -3, 2.4, 2.4, '#3c4429'); }),
+    runway: sprite(110, 330, c => { rr(c, -38, -162, 76, 324, 4, '#6d7350'); rr(c, -30, -158, 60, 316, 3, '#2f3437'); rr(c, -28, -156, 56, 312, 2, '#7d8488'); c.fillStyle = 'rgba(40,45,50,.35)'; c.fillRect(-13, -150, 6, 300); c.fillRect(7, -150, 6, 300); c.fillStyle = '#fff'; for (let y = -120; y < 120; y += 34) c.fillRect(-1.3, y, 2.6, 18); [-1, 1].forEach(q => { c.fillStyle = '#fff'; for (let x = 6; x < 26; x += 6) c.fillRect(q * x - 1.6, 132, 3.2, 18), c.fillRect(q * x - 1.6, -150, 3.2, 18); for (let y = -152; y <= 152; y += 38) { ell(c, q * 33, y, 3.4, 3.4, 'rgba(255,220,130,.45)'); ell(c, q * 33, y, 1.9, 1.9, '#fff3c4'); } }); }),
+    dropzone: sprite(110, 96, c => { ell(c, 0, 2, 50, 41, 'rgba(120,138,150,.45)'); ell(c, 0, 0, 46, 37, '#f7fafb'); [[-30, -14, .5], [30, -14, -.5], [-30, 16, -.5], [30, 16, .5]].forEach(([x, y, a]) => { c.save(); c.translate(x, y); c.rotate(a); rr(c, -10, -4, 20, 8, 1, '#1d1a16'); rr(c, -9, -3, 18, 6, 1, '#f07a24'); c.restore(); }); }),
+    section: sprite(56, 40, c => { c.fillStyle = 'rgba(30,40,50,.3)'; c.fillRect(-19, -8, 44, 24); [-7, 7].forEach(y => { rr(c, -22, y - 5, 44, 10, 1.5, '#1d1a16'); rr(c, -21, y - 4, 42, 8, 1, '#7f8b72'); c.fillStyle = 'rgba(20,25,20,.4)'; for (let x = -18; x < 20; x += 6) c.fillRect(x, y - 4, 1.6, 8); }); c.fillStyle = '#4c5546'; [-14, 0, 14].forEach(x => c.fillRect(x - 1.5, -3, 3, 6)); }),
+    child: sprite(12, 14, c => { ell(c, 0, 2, 3.7, 3.4, '#1d1a16'); ell(c, 0, 2, 2.9, 2.7, '#fff'); c.fillStyle = '#1d1a16'; c.fillRect(-5, -2.4, 1.8, 5); c.fillRect(3.2, -2.4, 1.8, 5); ell(c, 0, -.6, 2.7, 2.7, '#1d1a16'); ell(c, 0, -.6, 2.1, 2.1, '#c99a5e'); }),
+    candy: sprite(24, 30, c => { c.strokeStyle = 'rgba(40,40,40,.7)'; c.lineWidth = .8; [-8, 8].forEach(x => { c.beginPath(); c.moveTo(x, -4); c.lineTo(0, 9); c.stroke(); }); c.beginPath(); c.moveTo(-10, -3); c.quadraticCurveTo(0, -17, 10, -3); c.quadraticCurveTo(0, -7, -10, -3); c.closePath(); c.fillStyle = '#fff'; c.fill(); c.strokeStyle = '#1d1a16'; c.lineWidth = 1.2; c.stroke(); rr(c, -5, 7, 10, 6, 1, '#1d1a16'); rr(c, -4.2, 7.8, 8.4, 4.4, .8, '#c8322b'); }),
     bunker: sprite(68, 60, c => { ell(c, 2, 4, 31, 25, 'rgba(20,25,10,.45)'); rr(c, -28, -22, 56, 42, 10, '#23261f'); rr(c, -26, -20, 52, 38, 9, '#8f9284'); rr(c, -26, -20, 52, 15, 9, '#a9ac9d'); rr(c, -15, 5, 30, 8, 3, '#1c1d18'); [[-18, -10], [16, -12], [4, -6]].forEach(([x, y]) => ell(c, x, y, 5, 3, '#6d7a4c')); }),
     bridge: sprite(130, 64, c => { c.fillStyle = 'rgba(15,20,20,.35)'; c.fillRect(-58, 0, 120, 24); c.fillStyle = '#23261f'; c.fillRect(-62, -15, 124, 30); c.fillStyle = '#9c9483'; c.fillRect(-62, -13, 124, 26); c.fillStyle = '#6f6a5d'; c.fillRect(-62, -8, 124, 16); c.fillStyle = '#c9c2b0'; for (let x = -56; x < 60; x += 14) { c.fillRect(x, -13, 3, 5); c.fillRect(x, 8, 3, 5); } [-30, 30].forEach(x => { rr(c, x - 6, -21, 12, 42, 3, '#23261f'); rr(c, x - 4.5, -19.5, 9, 39, 2, '#857e6e'); }); c.fillStyle = '#6f6a5d'; c.fillRect(-62, -8, 124, 16); }),
     // Trucks drive down the screen, so the cab is at the bottom
@@ -184,6 +220,21 @@ const ART = (() => {
     normandy: { seed: 940, from: 2, last: 9, base: ['#5f8140', '#5f8140'], kind: 'bocage', fields: HEDGED, mud: () => 0 },
     gulf: { seed: 1040, from: 2, last: 9, base: ['#2f8099', '#2f8099'], kind: 'sea', islets: true, mud: () => 0 }
   });
+  // Korea: rice fields along the Naktong, the snowbound pass below Chosin, and the brown hills near the Yalu
+  const RICE = ['#7f9a4c', '#92a85a', '#6f8c48', '#a9a864', '#87a057'], DRY = ['#a08d68', '#ab9a76', '#93845f', '#8a8463', '#b0a27e'];
+  Object.assign(LANDS, {
+    naktong: { seed: 1140, from: 2, last: 9, base: ['#7a8a4e', '#7a8a4e'], kind: 'high', fields: RICE, hills: ['#6d7a45', '#93a062'], mud: () => 0 },
+    chosin: { seed: 1240, from: 2, last: 9, base: ['#dfe7ec', '#dfe7ec'], kind: 'snow', mud: () => 0 },
+    yalu: { seed: 1340, from: 2, last: 9, base: ['#94875f', '#94875f'], kind: 'high', fields: DRY, hills: ['#85774f', '#b3a57c'], mud: () => 0 }
+  });
+  const gorge = y => 180 + 30 * wave(y, 4) + 12 * wave(y, 2);
+  // Steep snowy slopes on both sides of one narrow road
+  function snowFeatures(r, y0) {
+    const out = [];
+    for (let k = 0; k < 46; k++) { const y = y0 + r() * TH, side = r() < .5 ? -1 : 1, x = gorge(y) + side * (78 + r() * 150); out.push({ z: 2, k: 'crag', x, y, r: 14 + r() * 26, side }); }
+    for (let k = 0; k < 60; k++) { const y = y0 + r() * TH, side = r() < .5 ? -1 : 1, x = gorge(y) + side * (62 + r() * r() * 170); out.push({ z: 4, k: 'tree', x, y, r: 4 + r() * 5, c: ['#3f5a50', '#a9bdbd'] }); }
+    return out;
+  }
   const winding = y => 110 + 60 * wave(y, 8) + 26 * wave(y, 2);
   const lane = y => 180 + 26 * wave(y, 4);
   // The Normandy beach: sea behind the start, then sand, then hedgerows
@@ -198,6 +249,7 @@ const ART = (() => {
     }
     if (high) for (let g = 0; g < 4; g++) { const [x, y] = spot(); for (let t = 0; t < 16; t++) { const a = x + (r() - .5) * 90, b = y + (r() - .5) * 60; if (clear(a, b, 24)) out.push({ z: 4, k: 'tree', x: a, y: b, r: 4 + r() * 4, c: WOODS[r() < .6 ? 4 : 0] }); } }
     if (high) for (let g = 0; g < 2; g++) { const [x, y] = spot(); for (let t = 0; t < 7; t++) { const a = x + (r() - .5) * 62, b = y + (r() - .5) * 46; if (clear(a, b, 24)) out.push({ z: 5, k: 'house', x: a, y: b, a: r() * 3, w: 9 + r() * 5, s: .5 }); } }
+    if (land.hills) for (let g = 0; g < 5; g++) { const [x, y] = spot(); if (clear(x, y, 60)) out.push({ z: 2, k: 'hill', x, y, r: 30 + r() * 30, c: land.hills }); }
     if (land.lakes && r() < .5) { const [x, y] = spot(); if (Math.abs(x - winding(y)) > 80) out.push({ z: 1, k: 'lake', x, y, r: 34 + r() * 20 }); }
     if (!high && y0 > BEACH) for (let g = 0; g < 2; g++) { const [x, y] = spot(); if (clear(x, y, 40)) out.push({ z: 5, k: 'house', x, y, a: (r() - .5) * .5, w: 18 + r() * 8 }); }
     if (!high) for (let g = 0; g < 7; g++) { const [x, y] = spot(); if (clear(x, y, 20) || y > BEACH - 90 && y < BEACH + 40) out.push({ z: 2, k: 'crater', x, y, r: 5 + r() * 8, wet: false }); }
@@ -224,6 +276,7 @@ const ART = (() => {
     const mud = land.mud, n = land.last - land.from + 1, src = i > land.last ? land.from + (i - land.from) % n : i;
     const r = rng(src + land.seed), out = [], y0 = i * TH;
     if (land.kind === 'high' || land.kind === 'bocage') return europeFeatures(land, r, y0);
+    if (land.kind === 'snow') return snowFeatures(r, y0);
     if (land.kind) return pacificFeatures(land, r, y0);
     if (land.woods) {
       for (let k = 0; k < land.woods; k++) { const x = r() * W, y = y0 + r() * TH, c = WOODS[r() * WOODS.length | 0]; if (Math.abs(x - bed(y)) > 26) out.push({ z: 4, k: 'tree', x, y, r: 9 + r() * 10, c }); }
@@ -245,6 +298,8 @@ const ART = (() => {
     if (f.k === 'field') { c.save(); c.globalAlpha = 1 - f.m * .8; rr(c, f.x, y - f.h, f.w, f.h, 3, f.c); c.clip(); c.translate(f.x + f.w / 2, y - f.h / 2); c.rotate(f.a); c.strokeStyle = 'rgba(40,50,10,.16)'; c.lineWidth = 2; for (let i = -80; i < 80; i += 7) { c.beginPath(); c.moveTo(i, -80); c.lineTo(i, 80); c.stroke(); } c.restore(); }
     else if (f.k === 'crater') { ell(c, f.x, y, f.r, f.r * .88, 'rgba(190,160,112,.55)'); ell(c, f.x + f.r * .08, y + f.r * .08, f.r * .8, f.r * .68, '#4f3d28'); ell(c, f.x + f.r * .16, y + f.r * .16, f.r * .56, f.r * .46, f.wet ? '#5f7780' : '#3b2d1d'); }
     else if (f.k === 'tree') { ell(c, f.x + 5, y + 7, f.r, f.r * .9, 'rgba(20,30,10,.35)'); ell(c, f.x, y, f.r, f.r * .95, f.c[0]); ell(c, f.x - f.r * .25, y - f.r * .28, f.r * .62, f.r * .56, f.c[1]); }
+    else if (f.k === 'crag') { const s = f.side, p = (pts, col) => { c.fillStyle = col; c.beginPath(); pts.forEach(([a, b]) => c.lineTo(f.x + a * f.r, y + b * f.r)); c.fill(); }; p([[-1, .7], [-.3, -.8], [.2, -1], [1, .6], [.2, .9]], '#c3d0d8'); p([[-.3 * s, -.8], [.2 * s, -1], [1 * s, .6], [.1 * s, .75]], '#8d9ca6'); p([[.2 * s, -.5], [.75 * s, .45], [.25 * s, .5]], '#6c7a83'); }
+    else if (f.k === 'hill') { ell(c, f.x + 6, y + 8, f.r, f.r * .62, 'rgba(40,40,20,.22)'); ell(c, f.x, y, f.r, f.r * .62, f.c[0]); ell(c, f.x - f.r * .2, y - f.r * .16, f.r * .62, f.r * .32, f.c[1]); }
     else if (f.k === 'lake') { ell(c, f.x, y, f.r * 1.08, f.r * .72, '#5f6a48'); ell(c, f.x, y, f.r, f.r * .64, '#56798a'); ell(c, f.x - 4, y - 3, f.r * .7, f.r * .4, '#648a9b'); }
     else if (f.k === 'islet') { [[1.5, .24], [1.25, .4]].forEach(([k, a]) => ell(c, f.x, y, f.r * k, f.r * k * .8, `rgba(120,205,205,${a})`)); ell(c, f.x, y, f.r, f.r * .78, '#d9c890'); ell(c, f.x, y, f.r * .82, f.r * .6, '#6d9145'); [[-.3, -.2], [.3, .1], [-.05, .25], [.1, -.3]].forEach(([p, q]) => { ell(c, f.x + p * f.r + 2, y + q * f.r + 3, f.r * .26, f.r * .24, 'rgba(20,30,10,.35)'); ell(c, f.x + p * f.r, y + q * f.r, f.r * .26, f.r * .24, '#37632f'); }); }
     else if (f.k === 'crest') { c.strokeStyle = `rgba(225,242,248,${f.a})`; c.lineWidth = 1.6; c.lineCap = 'round'; c.beginPath(); c.moveTo(f.x - f.w / 2, y); c.quadraticCurveTo(f.x, y - 4, f.x + f.w / 2, y); c.stroke(); }
@@ -265,6 +320,7 @@ const ART = (() => {
     if (land.kind === 'coast') [[-10, '#d9c890'], [2, '#6fb3b4'], [16, '#3f8ea3'], [34, '#2f7a96']].forEach(([d, col]) => band(y => coast(y) + d, edge, col));
     if (land.kind === 'ridge') [[82, '#5b7a37'], [66, '#8c9a4d'], [44, '#a3a857']].forEach(([d, col]) => band(y => spine(y) - d, y => spine(y) + d, col));
     if (land.kind === 'high') [[15, '#66703f'], [11, '#4d7486'], [6, '#5f8a9b']].forEach(([d, col]) => over.push(() => band(y => winding(y) - d, y => winding(y) + d, col)));
+    if (land.kind === 'snow') [[58, '#eef3f6'], [40, '#d3dde3'], [11, '#a7a79f'], [8, '#bdbab0']].forEach(([d, col]) => over.push(() => band(y => gorge(y) - d, y => gorge(y) + d, col)));
     if (land.kind === 'bocage') {
       [[13, '#b7a271'], [9, '#cbb787']].forEach(([d, col]) => over.push(() => band(y => lane(y) - d, y => lane(y) + d, col)));
       const shore = (y0, col) => over.push(() => { c.fillStyle = col; c.beginPath(); for (let x = -10; x <= W + 10; x += 10) c.lineTo(x, -(y0 + 7 * Math.sin(x / 38))); c.lineTo(W + 10, 900); c.lineTo(-10, 900); c.fill(); });
@@ -274,5 +330,5 @@ const ART = (() => {
     [...features(land, i - 1), ...features(land, i), ...features(land, i + 1)].sort((a, b) => a.z - b.z).forEach(f => { if (ground && f.z >= 2) { over.forEach(d => d()); ground = false; } paint(c, f); });
     return cv;
   }
-  return { sprites, tile, MARKED: ['player', 'wingman', 'dh4', 'bomber', 'p40', 'p400', 'b26', 'b17', 'p51', 'p47', 'p38', 'bf109', 'fw190', 'me110', 'zero', 'val', 'kate', 'scout', 'twoseater', 'ace', 'balloon'], LANDS };
+  return { sprites, tile, MARKED: ['player', 'wingman', 'dh4', 'bomber', 'p40', 'p400', 'b26', 'b17', 'p51', 'p47', 'p38', 'bf109', 'fw190', 'me110', 'zero', 'val', 'kate', 'c54', 'c119', 't6', 'yak', 'f86', 'mig15', 'f84', 'scout', 'twoseater', 'ace', 'balloon'], LANDS };
 })();
