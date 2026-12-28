@@ -19,8 +19,7 @@ func _initialize() -> void:
 
 
 func _check_mission(path: String) -> void:
-	var quiet: bool = load(path).new().quiet
-	for level in Sim.LEVELS.slice(0, 1) if quiet else Sim.LEVELS:
+	for level in Sim.LEVELS:
 		_fly(path, level)
 
 
@@ -47,9 +46,6 @@ func _fly(path: String, level: Dictionary) -> void:
 	_expect(sim.next_wave == sim.mission.waves.size(), "every wave appears")
 	var done := sim.progress()
 	_expect(done[0] <= done[1], "progress never passes its total (%d of %d)" % done)
-	if sim.mission.quiet:
-		_check_quiet(sim)
-		return
 	if sim.mission.goal != "squads" or sim.mission.careful:
 		_expect(sim.mission.medal(sim)[0], "the special medal can be earned: " + sim.mission.medal(sim)[1])
 
@@ -78,13 +74,6 @@ func _fly(path: String, level: Dictionary) -> void:
 			sim.drops.append(d)
 	sim.step(TICK)
 	_expect(sim.p.hp == Sim.HEALTH and sim.p.gun == Sim.MAX_GUN, "health and guns stay within their limits")
-
-
-## A quiet mission never keeps score, and its practice can be finished on every range.
-func _check_quiet(sim: Sim) -> void:
-	_expect(sim.score == 0 and sim.hits == 0, "nothing is scored and nobody shoots")
-	_expect(sim.on_target == sim.mission.count("range"), "every practice drop can land on target")
-	_expect(sim.still, "the last flight begins after the practice")
 
 
 ## Each difficulty changes what the Mission Objective page says it changes, by that much.
@@ -140,7 +129,7 @@ func _pilot(sim: Sim, ticks: int) -> void:
 func _check_markings() -> void:
 	print("markings")
 	for folder in DirAccess.get_directories_at("res://art/markings"):
-		for plane: String in ["player", "wingman", "dh4", "bomber", "p40", "p400", "b26", "b17", "b29", "p51", "p47", "p38", "bf109", "fw190", "me110", "zero", "val", "kate", "scout", "twoseater", "ace", "balloon"]:
+		for plane: String in ["player", "wingman", "dh4", "bomber", "p40", "p400", "b26", "b17", "p51", "p47", "p38", "bf109", "fw190", "me110", "zero", "val", "kate", "scout", "twoseater", "ace", "balloon"]:
 			var mark := "res://art/markings/%s/%s.png" % [folder, plane]
 			var fits: bool = ResourceLoader.exists(mark) and load(mark).get_size() == load("res://art/sprites/%s.png" % plane).get_size()
 			_expect(fits, "%s markings fit the %s" % [folder, plane])

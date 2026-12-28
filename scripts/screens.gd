@@ -6,6 +6,7 @@ signal level_chosen(level: int)
 signal fly
 signal next
 signal replay
+signal closing
 signal menu
 signal again
 signal pause
@@ -21,6 +22,19 @@ const LEVEL_NOTES := [
 	"Enemies fire 15% faster and are 15% tougher. Half the usual crates and repairs, and none at checkpoints.",
 	"Enemies fire 30% faster and are 30% tougher. A quarter of the usual crates and repairs, and none at checkpoints.",
 ]
+## The page that ends chapter 3. It is only for reading: no plane, no score, nothing to win.
+const CLOSING := {
+	"chapter": 2,
+	"title": "August 1945",
+	"text": [
+		"On August 6, 1945, an American B-29 dropped an atomic bomb on the city of Hiroshima. On August 9, a second bomb was dropped on Nagasaki.",
+		"By the end of that year, about 140,000 people had died in Hiroshima and more than 70,000 in Nagasaki. Most of them were civilians.",
+		"Many who survived lived with burns, illness and loss for the rest of their lives.",
+		"Japan announced its surrender on August 15. No nuclear weapon has been used in war since.",
+	],
+	"note": "The Hiroshima Peace Memorial Museum keeps the belongings and stories of people who were there.",
+	"link": "https://artsandculture.google.com/partner/hiroshima-peace-memorial-museum?hl=en",
+}
 const SLIDERS := [
 	# label, setting, lowest, highest, step
 	["Plane handling", "handling", 0.7, 2.0, 0.05],
@@ -38,14 +52,12 @@ var _hint := Label.new()
 var _panels := {}
 var _tune := {}
 var _picks: Array[Button] = []
-var _quiet: Array[bool] = []        ## for each mission, whether it is one without medals
 var _brief_top: Control            ## keeps the page clear of the camera cutout
 var _brief_title: Label
 var _brief_date: Label
 var _brief_scroll: ScrollContainer
 var _brief_list: VBoxContainer      ## filled again for each mission
 var _levels: Array[Button] = []
-var _level_row: HBoxContainer
 var _level_note: Label
 var _fly: Button
 var _won_title: Label
@@ -57,7 +69,6 @@ var _action := Panel.new()
 var _action_on := false
 var _push := Vector2.ZERO           ## how far the aiming stick is pushed
 var _is_stick := false
-var _blocks: Array[Control] = []    ## health, goal and score
 var _action_label := Label.new()
 var _chapters: Array[Control] = []
 var _chapter_names: Array = []
@@ -114,9 +125,11 @@ func setup(missions: Array[Mission], chapters: Array, tune: Dictionary, sound_on
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.draw.connect(_draw_medals.bind(b))
 		_picks.append(b)
-		_quiet.append(missions[i].quiet)
+
+	_button(_chapters[CLOSING.chapter], CLOSING.title, closing.emit, true)
 
 	_build_brief()
+	_build_closing()
 	_build_pause(sound_on)
 
 	var lost := _panel("lost")
@@ -163,14 +176,13 @@ func fill_brief(sim: Sim, level: int, open_levels: int, earned: Array) -> void:
 	for o in m.objectives:
 		_row(_brief_list, _bullet(), o)
 	# The medal text ends with the score so far in brackets, which means nothing before the flight
-	if not m.quiet:
-		_medal(_brief_list, earned[1], "Medal: " + m.medal(sim)[1].get_slice(" (", 0))
-		_medal(_brief_list, earned[2], "Medal: Take 1 hit or none")
+	_medal(_brief_list, earned[1], "Medal: " + m.medal(sim)[1].get_slice(" (", 0))
+	_medal(_brief_list, earned[2], "Medal: Take 1 hit or none")
 
 	_section("How to fly this mission")
 	for g: Array in m.guide:
 		_row(_brief_list, _picture(g[0]), g[1])
-	if not m.careful and not m.quiet:
+	if not m.careful:
 		_row(_brief_list, _picture("soldier"), "%s. %s" % rule)
 
 	for i in _levels.size():
@@ -178,9 +190,8 @@ func fill_brief(sim: Sim, level: int, open_levels: int, earned: Array) -> void:
 		_levels[i].set_pressed_no_signal(i == level)
 		_levels[i].accessibility_name = Sim.LEVELS[i].name + (", locked" if i >= open_levels else "")
 		_levels[i].queue_redraw()
-	_level_row.visible = not m.quiet
-	_level_note.text = "This mission has no enemies, no score and no medals." if m.quiet else LEVEL_NOTES[level]
-	if not m.quiet and open_levels < Sim.LEVELS.size():
+	_level_note.text = LEVEL_NOTES[level]
+	if open_levels < Sim.LEVELS.size():
 		_level_note.text += " Finish on %s to unlock %s." % [Sim.LEVELS[open_levels - 1].name, Sim.LEVELS[open_levels].name]
 
 
@@ -217,9 +228,7 @@ func show_medals(earned: Array) -> void:
 			if earned[i][level][0]:
 				top = level
 		_picks[i].set_meta("medals", earned[i][top])
-		_picks[i].set_meta("level", Sim.LEVELS[top].name if earned[i][top][0] and not _quiet[i] else "")
-		if _quiet[i]:   # one disc, for having flown it
-			_picks[i].set_meta("medals", [earned[i][0][0]])
+		_picks[i].set_meta("level", Sim.LEVELS[top].name if earned[i][top][0] else "")
 		_picks[i].queue_redraw()
 
 
@@ -265,9 +274,6 @@ func update_hud(sim: Sim) -> void:
 		_health[i].theme_type_variation = "HealthOn" if i < sim.p.hp else "HealthOff"
 	_freed.text = "%d of %d" % sim.progress()
 	_score.text = commas(sim.score)
-	for i in 3:   # a quiet mission shows only its goal, and nothing once the last flight begins
-		_blocks[i].visible = not sim.mission.quiet or (i == 1 and not sim.still)
-	_action.visible = _action_on and not sim.still
 
 
 func hint(text: String) -> void:
@@ -290,14 +296,14 @@ func fill_lost(sim: Sim, blame: String) -> void:
 
 
 ## unlocked is the name of the difficulty this win opened up, or empty.
-func fill_won(sim: Sim, best: int, record: bool, last: bool, unlocked: String) -> void:
+## after is what the red button leads to.
+func fill_won(sim: Sim, best: int, record: bool, last: bool, unlocked: String, after := "Next mission") -> void:
+	_next.text = after
 	_next.visible = not last
 	_won_score.text = commas(sim.score)
 	_won_best.text = "Your best so far" if record else "Best " + commas(best)
 	for c in _medals.get_children():
 		c.queue_free()
-	for part: Control in [_won_score, _won_best, _medals]:
-		part.visible = not sim.mission.quiet
 	_medal(_medals, true, "Mission complete on " + sim.level.name)
 	var second := sim.mission.medal(sim)
 	_medal(_medals, second[0], second[1])
@@ -367,7 +373,6 @@ func _hud_block(caption: String) -> VBoxContainer:
 	l.theme_type_variation = "HudCaption"
 	v.add_child(l)
 	_hud.add_child(v)
-	_blocks.append(v)
 	return v
 
 
@@ -418,8 +423,8 @@ func _build_action() -> void:
 ## Three small discs at the right of a mission button
 func _draw_medals(b: Button) -> void:
 	var earned: Array = b.get_meta("medals", [false, false, false])
-	for i in earned.size():
-		var c := Vector2(b.size.x - 22.0 - (earned.size() - 1 - i) * 24.0, b.size.y / 2.0)
+	for i in 3:
+		var c := Vector2(b.size.x - 70.0 + i * 24.0, b.size.y / 2.0)
 		if earned[i]:
 			b.draw_circle(c, 8.5, Color.WHITE, true, -1, true)
 			b.draw_circle(c, 5.0, Color("4a90d9"), true, -1, true)
@@ -475,7 +480,6 @@ func _build_brief() -> void:
 	var levels := HBoxContainer.new()
 	levels.add_theme_constant_override("separation", 8)
 	page.add_child(levels)
-	_level_row = levels
 	var one := ButtonGroup.new()
 	for i in Sim.LEVELS.size():
 		var b := _button(levels, Sim.LEVELS[i].name, level_chosen.emit.bind(i), true)
@@ -495,6 +499,19 @@ func _build_brief() -> void:
 	var back := _button(pair, "All missions", menu.emit, true)
 	back.size_flags_stretch_ratio = 0.7
 	_fly = _button(pair, "Fly", fly.emit)
+
+
+func _build_closing() -> void:
+	var page := _panel("closing")
+	_panels.closing.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	page.alignment = BoxContainer.ALIGNMENT_CENTER
+	page.add_theme_constant_override("separation", 18)
+	_heading(page, CLOSING.title, 32)
+	for part: String in CLOSING.text:
+		_text(page, part).add_theme_color_override("font_color", Color.WHITE)
+	_text(page, CLOSING.note)
+	_button(page, "Visit the museum online", OS.shell_open.bind(CLOSING.link), true)
+	_button(page, "All missions", menu.emit, true)
 
 
 ## A small padlock on a difficulty that isn't open yet

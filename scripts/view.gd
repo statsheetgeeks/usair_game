@@ -10,7 +10,6 @@ const PROPS := {
 	"p40": [[0, -29, 14]], "p400": [[0, -29, 14]], "b26": [[-20.4, -26, 13], [20.4, -26, 13]],
 	"scout": [[0, -23, 13]], "twoseater": [[0, -26, 13]], "ace": [[0, -33, 19]],
 	"b17": [[-29.7, -26, 12], [-15.4, -26, 12], [15.4, -26, 12], [29.7, -26, 12]],
-	"b29": [[-36, -28, 14], [-18, -28, 14], [18, -28, 14], [36, -28, 14]],
 	"p51": [[0, -30, 14]], "p47": [[0, -32, 16]], "p38": [[-13, -22, 11], [13, -22, 11]],
 	"bf109": [[0, -27, 13]], "fw190": [[0, -27, 13]], "me110": [[-15, -25, 13], [15, -25, 13]],
 	"zero": [[0, -25, 13]], "val": [[0, -28, 14]], "kate": [[0, -32, 14]],
@@ -100,9 +99,6 @@ func _draw() -> void:
 	_draw_sights()
 	_draw_ammo()
 	_draw_ace_bar()
-	if sim.mission.quiet and sim.won_for > 0.0:   # a quiet mission ends by fading out
-		_plain()
-		draw_rect(Rect2(-10, -10, W + 20.0, sim.height + 20.0), Color(0.03, 0.06, 0.1, minf(1.0, sim.won_for / 2.2)))
 	_draw_sides()
 
 
@@ -218,12 +214,10 @@ func _draw_ships() -> void:
 		_put("carrier", c.x, c.y, turn)
 
 
-## Rivers with their bridges, and the bombing ranges
+## Rivers with their bridges
 func _draw_extras() -> void:
 	for e in sim.extras:
-		if e.kind == "range":
-			_put("range", e.x, e.y)
-		elif e.kind == "river":
+		if e.kind == "river":
 			_plain()
 			var tint := sim.light()
 			draw_rect(Rect2(-6, e.y - 40, W + 12.0, 80), Color("6f7a45") * tint)
@@ -257,11 +251,7 @@ func _draw_loads() -> void:
 			_put("rocket", o.x, o.y)
 			continue
 		var k := clampf(o.left / o.full, 0.0, 1.0)
-		if o.kind == "bomb":
-			_put("bomb", o.x, o.y + Sim.BOMB_AHEAD * 0.7 * k * k, 0.0, 0.8 + 0.6 * k, 0.8 + 0.6 * k)
-		else:
-			_shadow("bomb", o.x, o.y, 0.0, 0.5, Color(0, 0, 0, 0.35), k)
-			_put("bomb", o.x, o.y, 0.0, 0.6 + 0.8 * k, 0.6 + 0.8 * k)
+		_put("bomb", o.x, o.y + Sim.BOMB_AHEAD * 0.7 * k * k, 0.0, 0.8 + 0.6 * k, 0.8 + 0.6 * k)
 
 
 func _draw_sights() -> void:
@@ -274,29 +264,6 @@ func _draw_sights() -> void:
 		var c := Vector2(p.x, p.y - Sim.BOMB_AHEAD)
 		draw_arc(c, 46.0, 0, TAU, 48, Color("9fe07a") if ready else Color(1, 1, 1, 0.4), 3.0, true)
 		_oval(c.x, c.y, 3.5, 3.5, Color("9fe07a") if ready else Color(1, 1, 1, 0.4))
-	if sim.practice and not sim.practice.fed:
-		# The sight allows for height, but the wind is up to the player
-		var c := Vector2(p.x, p.y - sim.ground_speed * sim.practice.fall)
-		var col := Color(1, 1, 1, 0.9)
-		draw_arc(c, 22.0, 0, TAU, 40, col, 2.5, true)
-		for q: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
-			draw_line(c + q * 14.0, c + q * 32.0, col, 2.5, true)
-		draw_dashed_line(Vector2(p.x, p.y - 44.0), c + Vector2(0, 32), Color(1, 1, 1, 0.4), 1.5, 6.0)
-		_draw_wind(sim.practice.wind)
-
-
-## An arrow whose length shows how strong the wind is
-func _draw_wind(wind: float) -> void:
-	var y := sim.height - 60.0
-	_text("WIND" if wind != 0.0 else "NO WIND", 70.0, y - 14.0, 15, 1.0)
-	if wind == 0.0:
-		return
-	var way := signf(wind)
-	var half := 12.0 + absf(wind) * 1.1
-	var tip := Vector2(70.0 + way * half, y)
-	draw_line(Vector2(70.0 - way * half, y), tip, Color.WHITE, 5.0, true)
-	draw_line(tip, tip + Vector2(-way * 11.0, -9), Color.WHITE, 5.0, true)
-	draw_line(tip, tip + Vector2(-way * 11.0, 9), Color.WHITE, 5.0, true)
 
 
 ## A line of dots shows where the turrets point

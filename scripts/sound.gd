@@ -36,11 +36,5 @@ func loops(on: bool) -> void:
 		a.stream_paused = not on
 
 
-## Leave only the engine playing during the quiet part of a mission.
-func hush(on: bool) -> void:
-	var want := -60.0 if on else 0.0
-	_players.march.volume_db = move_toward(_players.march.volume_db, want, 0.5)
-
-
 func set_on(on: bool) -> void:
 	AudioServer.set_bus_mute(0, not on)

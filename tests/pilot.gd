@@ -26,8 +26,6 @@ static func plan(sim: Sim, ticks: int) -> Vector2:
 		to = _ordnance(sim, to)
 	if m.goal == "ships" and m.ammo == 0:
 		to = _divers(sim, to)
-	if m.bombsight:
-		to = _bombsight(sim, to)
 	return to
 
 
@@ -85,17 +83,6 @@ static func _divers(sim: Sim, to: Vector2) -> Vector2:
 			best = f
 	if best:
 		to = Vector2(best.x, clampf(best.y + 130.0, 160.0, sim.height - 60.0))
-	return to
-
-
-static func _bombsight(sim: Sim, to: Vector2) -> Vector2:
-	var e := sim.practice
-	if e == null or e.fed:
-		return to
-	to = Vector2(e.x - e.wind * e.fall, sim.height * 0.8)
-	if absf(sim.p.x - to.x) < 4.0 and absf(sim.p.y - sim.ground_speed * e.fall - e.y) < 6.0:
-		sim.press(true)
-		sim.press(false)
 	return to
 
 

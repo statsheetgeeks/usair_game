@@ -14,12 +14,12 @@ const MISSIONS := [
 	"res://missions/09_escort_to_berlin.gd",
 	"res://missions/10_normandy.gd",
 	"res://missions/11_leyte.gd",
-	"res://missions/12_enola_gay.gd",
 ]
+const CLOSING_AFTER := "res://missions/11_leyte.gd"
 const CHAPTERS := ["World War I, 1918", "World War II, 1941 to 1942", "World War II, 1943 to 1945"]
 const TICK := 1.0 / 60.0
 
-enum State { TITLE, BRIEF, PLAY, PAUSED, LOST, WON }
+enum State { TITLE, BRIEF, PLAY, PAUSED, LOST, WON, CLOSING }
 
 var state := State.TITLE
 var sim: Sim
@@ -51,7 +51,8 @@ func _ready() -> void:
 	screens.setup(missions, CHAPTERS, tune, sound_on)
 	screens.show_medals(medals)
 	screens.chosen.connect(_on_chosen)
-	screens.next.connect(func() -> void: _on_chosen(current + 1))
+	screens.next.connect(_on_next)
+	screens.closing.connect(func() -> void: _show(State.CLOSING))
 	screens.menu.connect(func() -> void:
 		_show(State.TITLE))
 	screens.replay.connect(_on_replay)
@@ -89,8 +90,6 @@ func _choose(i: int) -> void:
 ## How many difficulties can be picked for a mission. Finishing it on one opens the next.
 func open_levels(i: int) -> int:
 	var n := 1
-	if missions[i].quiet:
-		return n
 	while n < Sim.LEVELS.size() and medals[i][n - 1][0]:
 		n += 1
 	return n
@@ -115,7 +114,6 @@ func _physics_process(_dt: float) -> void:
 			_aim_nearest()
 		sim.step(TICK)
 		screens.update_hud(sim)
-		sound.hush(sim.still)
 	elif state == State.TITLE or state == State.BRIEF:
 		# The plane idles over the fields behind the title
 		var t := Time.get_ticks_msec() / 1500.0
@@ -218,7 +216,7 @@ func _notification(what: int) -> void:
 		NOTIFICATION_WM_GO_BACK_REQUEST:   # Android's back button or swipe
 			if state == State.TITLE:
 				get_tree().quit()
-			elif state in [State.BRIEF, State.LOST, State.WON]:
+			elif state in [State.BRIEF, State.LOST, State.WON, State.CLOSING]:
 				screens.menu.emit()
 			else:
 				_toggle_pause()
@@ -279,6 +277,14 @@ func _on_chosen(i: int) -> void:
 	_show(State.BRIEF)
 
 
+## After Leyte comes the page that closes chapter 3, and otherwise the next mission.
+func _on_next() -> void:
+	if MISSIONS[current] == CLOSING_AFTER:
+		_show(State.CLOSING)
+	else:
+		_on_chosen(current + 1)
+
+
 ## Back to the Mission Objective page after a win, set to the difficulty just unlocked if there is one.
 func _on_replay() -> void:
 	if _just_opened >= 0:
@@ -317,8 +323,9 @@ func _on_won() -> void:
 	_just_opened = were_open if open_levels(current) > were_open else -1
 	_save()
 	screens.show_medals(medals)
-	screens.fill_won(sim, best[current][l], record, current == missions.size() - 1,
-		Sim.LEVELS[_just_opened].name if _just_opened >= 0 else "")
+	screens.fill_won(sim, best[current][l], record, current == missions.size() - 1 and MISSIONS[current] != CLOSING_AFTER,
+		Sim.LEVELS[_just_opened].name if _just_opened >= 0 else "",
+		"Continue" if MISSIONS[current] == CLOSING_AFTER else "Next mission")
 	_show(State.WON)
 
 

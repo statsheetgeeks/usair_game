@@ -178,7 +178,7 @@ class Torpedo:
 	var gone := false
 
 ## Something with no rules of its own that is only there to be seen or aimed at:
-## "river" under a bridge, "friend" for a friendly plane passing by, or "range" for bombing practice
+## "river" under a bridge, or "friend" for a friendly plane passing by
 class Extra:
 	var kind := ""
 	var pic := ""
@@ -189,9 +189,6 @@ class Extra:
 	var way := 0.0      ## which way it turns: -1 left, 1 right, 0 straight on ahead
 	var size := 1.0
 	var foe: Foe        ## the bridge over a river
-	var wind := 0.0     ## sideways drift of a practice bomb, in units per second
-	var fall := 0.0     ## seconds a practice bomb takes to land
-	var fed := false    ## a practice bomb landed on target
 	var gone := false
 
 ## A rocket, or a bomb on its way down
@@ -199,10 +196,8 @@ class Load:
 	var kind := ""
 	var x := 0.0
 	var y := 0.0
-	var vx := 0.0
 	var left := 0.0
 	var full := 1.0
-	var mark: Extra     ## the range a practice bomb was meant for
 	var gone := false
 
 class Bomber:
@@ -262,9 +257,6 @@ var torpedoes: Array[Torpedo] = []
 var extras: Array[Extra] = []
 var loads: Array[Load] = []
 var targets := 0        ## bridges and strongpoints destroyed
-var on_target := 0      ## practice bombs that landed on target
-var practice: Extra     ## the practice range coming up
-var still := false      ## the quiet part of a mission: nothing to do but fly
 var stick := Vector2.ZERO   ## how the aiming stick is pushed
 var center := Vector2.ZERO  ## the middle of a roaming formation
 var carrier: Carrier
@@ -328,9 +320,6 @@ func reset(cp := 0, keep := {}) -> void:
 	ships_safe = keep.get("ships_safe", 0)
 	runs = keep.get("runs", 0)
 	targets = keep.get("targets", 0)
-	on_target = keep.get("on_target", 0)
-	practice = null
-	still = false
 	stick = Vector2.ZERO
 	center = Vector2(W / 2, height * 0.5)
 	friendly = keep.get("friendly", 0)
@@ -375,7 +364,7 @@ func reset(cp := 0, keep := {}) -> void:
 func _save() -> void:
 	saved = {"score": score, "freed": freed, "hits": hits, "gun": p.gun, "detour": detour, "balloons": balloons,
 		"supplied": supplied, "wasted": wasted, "passes": passes, "ships_safe": ships_safe,
-		"runs": runs, "friendly": friendly, "targets": targets, "on_target": on_target, "bombers": bombers.map(func(b: Bomber) -> int: return 0 if b.gone else 1)}
+		"runs": runs, "friendly": friendly, "targets": targets, "bombers": bombers.map(func(b: Bomber) -> int: return 0 if b.gone else 1)}
 
 
 ## Move the plane by a finger's movement on the screen.
@@ -393,7 +382,7 @@ func _place(x: float, y: float) -> void:
 
 ## The extra button was pressed or let go. What it does depends on the plane.
 func press(down: bool) -> void:
-	if dead_for > 0.0 or won_for > 0.0 or still:
+	if dead_for > 0.0 or won_for > 0.0:
 		action = false
 		return
 	if down and not action:
@@ -403,8 +392,6 @@ func press(down: bool) -> void:
 			_fire_rockets()
 		else:
 			_drop_bomb()
-	if mission.bombsight and down and not action:
-		_drop_practice()
 	if mission.torpedoes and action and not down:
 		if p.steady >= 1.0 and carrier and carrier.turning == 0.0:
 			_launch()
@@ -459,8 +446,6 @@ func progress() -> Array[int]:
 			return [bombers.filter(func(b: Bomber) -> bool: return not b.gone).size(), mission.formation.size()]
 		"targets":
 			return [targets, mission.count("bunker") + mission.count("bridge")]
-		"drops":
-			return [on_target, mission.count("range")]
 	return [freed, mission.count("nest")]
 
 
@@ -485,10 +470,6 @@ func step(dt: float) -> void:
 		if w.type == "end":
 			won_for = 0.01
 			fire.clear()
-			continue
-		if w.type == "still":
-			still = true
-			action = false
 			continue
 		for i: int in w.get("n", 1):
 			queue.append({"at": elapsed + w.get("gap", 0.0) * i, "i": i, "wave": w})
@@ -593,7 +574,7 @@ func _fly(dt: float) -> void:
 
 
 func _may_fire() -> bool:
-	if won_for > 0.0 or mission.quiet or (mission.hold_fire and not action):
+	if won_for > 0.0 or (mission.hold_fire and not action):
 		return false
 	if mission.ammo == 0:
 		return true
@@ -937,7 +918,7 @@ func _defend(b: Bomber, dt: float) -> void:
 			return
 
 
-# ---- Rockets, bombs and bombing practice
+# ---- Rockets and bombs
 
 func _fire_rockets() -> void:
 	if p.rocket_wait > 0.0:
@@ -967,21 +948,6 @@ func _drop_bomb() -> void:
 	loads.append(o)
 
 
-func _drop_practice() -> void:
-	if practice == null or practice.fed or not loads.is_empty():
-		return
-	var o := Load.new()
-	o.kind = "practice"
-	o.x = p.x
-	o.y = p.y
-	o.vx = practice.wind
-	o.mark = practice
-	o.left = practice.fall
-	o.full = practice.fall
-	loads.append(o)
-	sound.emit("drop")
-
-
 func _step_loads(dt: float) -> void:
 	for o in loads:
 		o.left -= dt
@@ -1002,11 +968,6 @@ func _step_loads(dt: float) -> void:
 					o.gone = true
 					_boom(o.x, o.y, 2.0)
 					_blast(o.x, o.y, 46.0, 65, 2)
-			"practice":
-				o.x += o.vx * dt
-				if o.left <= 0.0:
-					o.gone = true
-					_score_practice(o)
 	loads = loads.filter(func(o: Load) -> bool: return not o.gone and o.y > -30.0)
 
 
@@ -1024,22 +985,6 @@ func _blast(x: float, y: float, reach: float, damage: int, power: int) -> void:
 			_kill(f)
 
 
-func _score_practice(o: Load) -> void:
-	_puff(o.x, o.y, "ring", 0, ground_speed, 26, 0.5)
-	for i in 8:
-		_puff(o.x, o.y, "foam", (randf() - 0.5) * 70.0, ground_speed + (randf() - 0.5) * 50.0, 5, 0.9)
-	var off := Vector2(o.x - o.mark.x, o.y - o.mark.y)
-	if off.length() < 30.0:
-		o.mark.fed = true
-		on_target += 1
-		sound.emit("good")
-		_say(o.mark.x, o.mark.y - 34.0, "On target", -14, 1.5, true)
-	elif absf(off.x) > absf(off.y):
-		_say(o.x, o.y - 14.0, "Too far left" if off.x < 0.0 else "Too far right", -14, 1.5, true)
-	else:
-		_say(o.x, o.y - 14.0, "Too late" if off.y < 0.0 else "Too early", -14, 1.5, true)
-
-
 func _step_extras(dt: float) -> void:
 	for e in extras:
 		e.age += dt
@@ -1050,11 +995,6 @@ func _step_extras(dt: float) -> void:
 		else:
 			e.y += ground_speed * dt
 	extras = extras.filter(func(e: Extra) -> bool: return not e.gone and e.y > -200.0 and e.y < height + 120.0 and e.x > -120.0 and e.x < W + 120.0)
-	# Bombs are aimed at the nearest range that can still be hit from here
-	practice = null
-	for e in extras:
-		if e.kind == "range" and not e.fed and e.y < p.y - ground_speed * e.fall + 60.0 and (practice == null or e.y > practice.y):
-			practice = e
 
 
 ## The Normandy road, which the painted ground, the trucks and the bridges all follow
@@ -1116,14 +1056,14 @@ func _step_gate(dt: float) -> void:
 		return
 	if gate_target and not gate_target.gone:
 		if gate_target.y < height + 40.0:
-			if gate.type in ["pocket", "range"] and gate_target.fed:
+			if gate.type == "pocket" and gate_target.fed:
 				gate = {}
 			return
 		gate_target.gone = true
 	elif gate_target and gate.type in ["balloon", "bridge"]:   # it was destroyed
 		gate = {}
 		return
-	if (gate.type == "pocket" and supplied >= mission.supplies_needed) or (gate.type == "range" and on_target >= mission.supplies_needed):
+	if gate.type == "pocket" and supplied >= mission.supplies_needed:
 		gate = {}
 		return
 	# It slipped past, so circle round for another try
@@ -1166,20 +1106,16 @@ func _make(w: Dictionary, i: int) -> void:
 		if w.get("gate", false):
 			gate_target = k
 		return
-	if w.type in ["friend", "range"]:
+	if w.type == "friend":
 		var e := Extra.new()
 		e.kind = w.type
-		e.pic = w.get("pic", "range")
+		e.pic = w.pic
 		e.x = w.x
-		e.y = height * w.y if w.has("y") else -90.0
+		e.y = height * w.y
 		e.leave = w.get("leave", 0.0)
 		e.way = w.get("way", 0.0)
 		e.size = w.get("size", 1.0)
-		e.wind = w.get("wind", 0.0)
-		e.fall = w.get("fall", 0.0)
 		extras.append(e)
-		if w.get("gate", false):
-			gate_target = e
 		return
 	if w.type == "burst":   # heavy guns far below, whose shells burst among the planes
 		var s := Shell.new()
@@ -1657,12 +1593,6 @@ func _near(ax: float, ay: float, bx: float, by: float, r: float) -> bool:
 
 ## The color of the light right now
 func light() -> Color:
-	var all := mission.lights
-	for i in all.size():
-		if time < all[i][0]:
-			return all[i][1] if i == 0 else all[i - 1][1].lerp(all[i][1], inverse_lerp(all[i - 1][0], all[i][0], time))
-	if not all.is_empty():
-		return all[-1][1]
 	if not mission.daybreak:
 		return mission.light
 	return mission.light.lerp(mission.light_end, clampf(time / mission.waves[-1].t, 0.0, 1.0))

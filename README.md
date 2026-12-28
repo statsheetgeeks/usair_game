@@ -29,11 +29,12 @@ Chapters 1 to 3 are playable from start to finish.
 | 2. Escort to Berlin | The bombers move. Stop attackers before they get inside the white ring |
 | 3. Normandy | Tap for rockets, hold and let go for a bomb. Bullets bounce off strongpoints and bridges |
 | 4. Leyte | Shoot down diving planes before they reach the ships |
-| 5. Enola Gay | Practice drops with wind and height, then a last flight with no enemies, score or medals. It ends before the release |
+
+The chapter ends with a page about Hiroshima and Nagasaki. There is nothing to play on it.
 
 Every mission is open from the start while the game is being tested. A Mission Objective page comes before each one, with the story, what to do, how to fly it, and whether your bullets can hurt your own side.
 
-**Difficulty** is picked on that page. Finishing a mission on one level unlocks the next level for that mission. Enola Gay has no difficulty levels.
+**Difficulty** is picked on that page. Finishing a mission on one level unlocks the next level for that mission.
 
 | | Easy | Medium | Hard |
 | --- | --- | --- | --- |
@@ -84,6 +85,7 @@ If Godot says **Could not install to device**, an older copy of US Air made on a
 | The list of missions | `MISSIONS` in `scripts/main.gd` |
 | How strong each enemy is and what it scores | `scripts/enemies.gd` |
 | Plane handling, rate of fire, the 3-hit limit | the top of `scripts/sim.gd` |
+| The page that closes chapter 3 | `CLOSING` in `scripts/screens.gd` |
 | Plane markings | `MARKINGS` in `scripts/art.gd` |
 
 ### Plane markings
