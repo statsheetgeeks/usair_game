@@ -1,0 +1,39 @@
+// Draws every picture and sound used by the game. Run from this folder: node render.mjs
+// Needs Node.js and Playwright (npm install playwright). You only need this to change the art, not to play or build.
+import { createRequire } from 'node:module';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+const { chromium } = createRequire(import.meta.url)('playwright');
+const here = dirname(fileURLToPath(import.meta.url)), root = join(here, '../..');
+const put = (file, url) => { const f = join(root, file); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, Buffer.from(url.split(',').pop(), 'base64')); };
+
+const browser = await chromium.launch(), page = await browser.newPage();
+await page.addScriptTag({ path: join(here, 'art.js') });
+await page.addScriptTag({ path: join(here, 'audio.js') });
+
+const pics = await page.evaluate(() => {
+  const out = {}, base = ART.sprites('base'), snake = s => s.replace(/[A-Z]/g, c => '_' + c.toLowerCase());
+  for (const [k, s] of Object.entries(base)) {
+    out[`art/sprites/${snake(k)}.png`] = s.cv.toDataURL();
+    if (!/Gun|dot|bullet|soldier|wreck|crate|repair|cloud|player/.test(k)) out[`art/flash/${snake(k)}.png`] = s.white.toDataURL();
+  }
+  for (const set of ['generic', 'historic']) { const m = ART.sprites(set); for (const k of ART.MARKED) out[`art/markings/${set}/${k}.png`] = m[k].cv.toDataURL(); }
+  for (let i = 0; i < ART.TILES; i++) out[`art/ground/st_mihiel/${String(i).padStart(2, '0')}.webp`] = ART.tile(i).toDataURL('image/webp', .92);
+  // App icon: the player's plane over sky blue, inside the area Android never crops
+  const marks = ART.sprites('generic').player.cv, icon = (size, plane, bg) => {
+    const cv = document.createElement('canvas'); cv.width = cv.height = size; const c = cv.getContext('2d');
+    if (bg) { const g = c.createLinearGradient(0, 0, 0, size); g.addColorStop(0, '#7db8d6'); g.addColorStop(1, '#2c6791'); c.fillStyle = g; c.fillRect(0, 0, size, size); }
+    if (plane) { c.imageSmoothingQuality = 'high'; const w = size * plane, h = w * 60 / 66; for (const p of [base.player.cv, marks]) c.drawImage(p, (size - w) / 2, (size - h) / 2, w, h); }
+    return cv.toDataURL();
+  };
+  out['art/icon/icon.png'] = icon(512, .84, true); out['art/icon/launcher.png'] = icon(192, .84, true);
+  out['art/icon/foreground.png'] = icon(432, .56, false); out['art/icon/background.png'] = icon(432, 0, true);
+  const mono = document.createElement('canvas'); mono.width = mono.height = 432;   // one-colour icon for Android's themed icons
+  mono.getContext('2d').drawImage(base.player.white, 95, 106, 242, 220); out['art/icon/monochrome.png'] = mono.toDataURL();
+  return out;
+});
+for (const [f, url] of Object.entries(pics)) put(f, url);
+for (const n of await page.evaluate(() => SND.names)) { const { data, peak } = await page.evaluate(n => SND.render(n), n); put(`audio/${n}.wav`, data); console.log(n, 'peak', peak.toFixed(2)); }
+await browser.close();
+console.log(Object.keys(pics).length, 'pictures');

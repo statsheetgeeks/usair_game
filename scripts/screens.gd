@@ -1,0 +1,396 @@
+extends CanvasLayer
+## The score at the top of the screen, and the title, pause, lost and won panels.
+
+signal fly
+signal again
+signal pause
+signal resume
+signal tuned
+signal sound_toggled(on: bool)
+
+const NAVY := Color("14314f")
+const RED := Color("c8322b")
+const PALE := Color("d5e6f0")
+const SLIDERS := [
+	# label, setting, lowest, highest, step
+	["Plane handling", "handling", 0.7, 2.0, 0.05],
+	["Your rate of fire", "fire", 4.0, 16.0, 0.5],
+	["Enemy bullet speed", "shots", 0.5, 1.8, 0.05],
+	["New enemies' toughness", "tough", 0.5, 2.0, 0.1],
+]
+
+var _slab: Font = preload("res://fonts/AlfaSlabOne-Regular.ttf")
+var _bold: Font = preload("res://fonts/BarlowSemiCondensed-Bold.ttf")
+var _medium: Font = preload("res://fonts/BarlowSemiCondensed-Medium.ttf")
+var _frame := Control.new()         ## as wide as the play area
+var _hud := HBoxContainer.new()
+var _hint := Label.new()
+var _panels := {}
+var _tune := {}
+var _sliders := {}
+var _armour: Array[Panel] = []
+var _freed: Label
+var _score: Label
+var _lost_why: Label
+var _lost_help: Label
+var _again: Button
+var _won_score: Label
+var _won_best: Label
+var _medals: VBoxContainer
+var _fade: Tween
+
+
+func setup(sim: Sim, sound_on: bool) -> void:
+	_tune = sim.tune
+	_frame.theme = _make_theme()
+	_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_frame)
+	_build_hud()
+	_build_hint()
+
+	var title := _panel("title")
+	_heading(title, sim.mission.title, 46)
+	_text(title, sim.mission.intro)
+	_button(title, "Fly mission 1", fly.emit)
+
+	_build_pause(sound_on)
+
+	var lost := _panel("lost")
+	_heading(lost, "Shot down", 32)
+	_lost_why = _text(lost, "")
+	_lost_help = _text(lost, "")
+	_again = _button(lost, "Fly again", again.emit)
+
+	var won := _panel("won")
+	_heading(won, sim.mission.won_title, 32)
+	_won_score = _heading(won, "", 40)
+	_won_best = _text(won, "")
+	_medals = VBoxContainer.new()
+	_medals.add_theme_constant_override("separation", 8)
+	won.add_child(_medals)
+	_button(won, "Fly it again", fly.emit)
+
+
+## Show one screen: title, play, paused, lost or won.
+func open(screen: String) -> void:
+	for n: String in _panels:
+		_panels[n].visible = n == screen
+	_hud.visible = screen == "play"
+	_hint.visible = screen == "play"
+	if screen in _panels and not DisplayServer.is_touchscreen_available():
+		_first_button(_panels[screen]).grab_focus()
+
+
+func fit(side: float, top: float) -> void:
+	_frame.offset_left = side
+	_frame.offset_right = -side
+	_hud.offset_top = 10.0 + top
+
+
+func update_hud(sim: Sim) -> void:
+	for i in _armour.size():
+		_armour[i].theme_type_variation = "ArmourOn" if i < sim.p.hp else "ArmourOff"
+	_freed.text = "%d of %d" % [sim.freed, sim.mission.squads()]
+	_score.text = commas(sim.score)
+
+
+func hint(text: String) -> void:
+	_hint.text = text
+	if _fade:
+		_fade.kill()
+	_fade = create_tween()
+	_fade.tween_property(_hint, "modulate:a", 1.0, 0.25)
+	_fade.tween_interval(4.0)
+	_fade.tween_property(_hint, "modulate:a", 0.0, 0.25)
+
+
+func fill_lost(sim: Sim, blame: String) -> void:
+	_lost_why.text = "Most of the damage came from %s." % blame
+	_lost_help.text = "Enemy bullets will be a little slower next time." if sim.tries <= 2 else "Enemy bullets will stay slower until you finish."
+	_again.text = "Fly again from the checkpoint" if sim.checkpoint > 0 else "Fly again"
+
+
+func fill_won(sim: Sim, best: int, record: bool) -> void:
+	var squads := sim.mission.squads()
+	_won_score.text = commas(sim.score)
+	_won_best.text = "Your best so far" if record else "Best " + commas(best)
+	for c in _medals.get_children():
+		c.queue_free()
+	_medal(true, "Mission complete")
+	_medal(sim.freed >= squads - 1, "Free %d of %d squads (you freed %d)" % [squads - 1, squads, sim.freed])
+	_medal(sim.hits <= 1, "Take 1 hit or none (you took %d)" % sim.hits)
+
+
+static func commas(n: int) -> String:
+	var s := str(n)
+	var i := s.length() - 3
+	while i > 0:
+		s = s.insert(i, ",")
+		i -= 3
+	return s
+
+
+# ---- Building blocks
+
+func _build_hud() -> void:
+	_hud.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_hud.offset_left = 10
+	_hud.offset_right = -10
+	_hud.offset_top = 10
+	_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud.add_theme_constant_override("separation", 16)
+	_frame.add_child(_hud)
+
+	var pips := HBoxContainer.new()
+	pips.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pips.add_theme_constant_override("separation", 4)
+	for i in Sim.ARMOUR:
+		var pip := Panel.new()
+		pip.custom_minimum_size = Vector2(11, 19)
+		pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pips.add_child(pip)
+		_armour.append(pip)
+	_hud_block("Armour").add_child(pips)
+	_freed = _hud_number("Squads freed")
+	_score = _hud_number("Score")
+
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud.add_child(gap)
+	var b := Button.new()
+	b.theme_type_variation = "PauseButton"
+	b.custom_minimum_size = Vector2(48, 48)
+	b.focus_mode = Control.FOCUS_NONE
+	b.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	b.accessibility_name = "Pause"
+	b.pressed.connect(pause.emit)
+	b.draw.connect(func() -> void:
+		b.draw_rect(Rect2(16, 15, 5, 18), Color.WHITE)
+		b.draw_rect(Rect2(27, 15, 5, 18), Color.WHITE))
+	_hud.add_child(b)
+
+
+func _hud_block(caption: String) -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_theme_constant_override("separation", 0)
+	var l := Label.new()
+	l.text = caption
+	l.theme_type_variation = "HudCaption"
+	v.add_child(l)
+	_hud.add_child(v)
+	return v
+
+
+func _hud_number(caption: String) -> Label:
+	var l := Label.new()
+	l.text = "0"
+	l.theme_type_variation = "HudNumber"
+	_hud_block(caption).add_child(l)
+	return l
+
+
+func _build_hint() -> void:
+	_hint.theme_type_variation = "Hint"
+	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_hint.offset_left = -150
+	_hint.offset_right = 150
+	_hint.offset_top = -28
+	_hint.offset_bottom = -28
+	_hint.modulate.a = 0.0
+	_frame.add_child(_hint)
+
+
+func _build_pause(sound_on: bool) -> void:
+	var v := _panel("paused")
+	_heading(v, "Paused", 32)
+	_text(v, "Change how the game feels, then keep flying.")
+	for s: Array in SLIDERS:
+		var row := HBoxContainer.new()
+		var l := Label.new()
+		l.text = s[0]
+		l.custom_minimum_size = Vector2(162, 44)
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		row.add_child(l)
+		var h := HSlider.new()
+		h.min_value = s[2]
+		h.max_value = s[3]
+		h.step = s[4]
+		h.value = _tune[s[1]]
+		h.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.size_flags_vertical = Control.SIZE_FILL
+		h.accessibility_name = s[0]
+		h.value_changed.connect(func(value: float) -> void: _tune[s[1]] = value)
+		h.drag_ended.connect(func(_changed: bool) -> void: tuned.emit())
+		row.add_child(h)
+		_sliders[s[1]] = h
+		v.add_child(row)
+	_button(v, "Keep flying", resume.emit)
+	var pair := HBoxContainer.new()
+	pair.add_theme_constant_override("separation", 10)
+	v.add_child(pair)
+	var mute := _button(pair, "", Callable(), true)
+	var label := func(on: bool) -> void: mute.text = "Sound on" if on else "Sound off"
+	label.call(sound_on)
+	mute.pressed.connect(func() -> void:
+		var on := mute.text == "Sound off"
+		label.call(on)
+		sound_toggled.emit(on))
+	_button(pair, "Reset sliders", func() -> void:
+		for k: String in _sliders:
+			_sliders[k].value = Sim.DEFAULTS[k]
+		tuned.emit(), true)
+	_button(v, "Restart mission", fly.emit, true)
+
+
+func _panel(screen: String) -> VBoxContainer:
+	var p := PanelContainer.new()
+	p.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	p.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_frame.add_child(p)
+	_panels[screen] = p
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+	p.add_child(v)
+	return v
+
+
+func _heading(to: Container, text: String, size: int) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_override("font", _slab)
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", Color.WHITE)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	to.add_child(l)
+	return l
+
+
+func _text(to: Container, text: String) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	to.add_child(l)
+	return l
+
+
+func _button(to: Container, text: String, action: Callable, quiet := false) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size.y = 46 if quiet else 52
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if quiet:
+		b.theme_type_variation = "QuietButton"
+	if action.is_valid():
+		b.pressed.connect(action)
+	to.add_child(b)
+	return b
+
+
+func _medal(got: bool, text: String) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var disc := Control.new()
+	disc.custom_minimum_size = Vector2(22, 22)
+	disc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	disc.draw.connect(func() -> void:
+		var c := Vector2(11, 11)
+		if got:
+			disc.draw_circle(c, 11, Color.WHITE, true, -1, true)
+			disc.draw_circle(c, 6.5, Color("4a90d9"), true, -1, true)
+		else:
+			disc.draw_arc(c, 10, 0, TAU, 32, Color("7f9fb3"), 2.0, true))
+	row.add_child(disc)
+	var l := _text(row, text)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if got:
+		l.add_theme_font_override("font", _bold)
+		l.add_theme_color_override("font_color", Color.WHITE)
+	_medals.add_child(row)
+
+
+func _first_button(n: Node) -> Button:
+	return n.find_children("*", "Button", true, false)[0]
+
+
+func _box(col: Color, radius: int, pad_x := 0, pad_y := 0) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = col
+	s.set_corner_radius_all(radius)
+	s.content_margin_left = pad_x
+	s.content_margin_right = pad_x
+	s.content_margin_top = pad_y
+	s.content_margin_bottom = pad_y
+	return s
+
+
+func _make_theme() -> Theme:
+	var t := Theme.new()
+	t.default_font = _medium
+	t.default_font_size = 17
+	t.set_color("font_color", "Label", PALE)
+	t.set_constant("line_spacing", "Label", 2)
+
+	var panel := _box(NAVY, 0, 20, 22)
+	panel.content_margin_bottom = 30
+	t.set_stylebox("panel", "PanelContainer", panel)
+
+	var ring := _box(Color.TRANSPARENT, 10)
+	ring.border_color = Color.WHITE
+	ring.set_border_width_all(3)
+	ring.set_expand_margin_all(4)
+	t.set_font("font", "Button", _bold)
+	t.set_font_size("font_size", "Button", 18)
+	_style_button(t, "Button", RED, Color.WHITE, ring)
+	t.set_type_variation("QuietButton", "Button")
+	t.set_font_size("font_size", "QuietButton", 16)
+	_style_button(t, "QuietButton", Color.WHITE, NAVY, ring)
+	t.set_type_variation("PauseButton", "Button")
+	_style_button(t, "PauseButton", Color(NAVY, 0.85), Color.WHITE, ring)
+
+	for v: String in ["HudCaption", "HudNumber"]:
+		t.set_type_variation(v, "Label")
+		t.set_font("font", v, _bold)
+		t.set_color("font_color", v, Color.WHITE)
+		t.set_color("font_outline_color", v, Color("0d2238"))
+		t.set_constant("outline_size", v, 5)
+	t.set_font_size("font_size", "HudCaption", 14)
+	t.set_font_size("font_size", "HudNumber", 21)
+	t.set_type_variation("Hint", "Label")
+	t.set_font("font", "Hint", _bold)
+	t.set_color("font_color", "Hint", Color.WHITE)
+	t.set_stylebox("normal", "Hint", _box(Color(NAVY, 0.9), 8, 14, 9))
+
+	for v: String in ["ArmourOn", "ArmourOff"]:
+		var pip := _box(RED if v == "ArmourOn" else Color("0d2238aa"), 3)
+		pip.border_color = Color.WHITE
+		pip.set_border_width_all(1)
+		t.set_type_variation(v, "Panel")
+		t.set_stylebox("panel", v, pip)
+
+	var track := _box(Color("0d2238"), 4, 0, 4)
+	var filled := _box(Color("9fcbe0"), 4, 0, 4)
+	t.set_stylebox("slider", "HSlider", track)
+	t.set_stylebox("grabber_area", "HSlider", filled)
+	t.set_stylebox("grabber_area_highlight", "HSlider", filled)
+	var knob := ImageTexture.create_from_image(load("res://art/sprites/dot.png").get_image())
+	knob.set_size_override(Vector2i(26, 26))
+	for n: String in ["grabber", "grabber_highlight", "grabber_disabled"]:
+		t.set_icon(n, "HSlider", knob)
+	return t
+
+
+func _style_button(t: Theme, type: String, col: Color, ink: Color, ring: StyleBox) -> void:
+	t.set_stylebox("normal", type, _box(col, 8, 12, 10))
+	t.set_stylebox("hover", type, _box(col.lightened(0.08), 8, 12, 10))
+	t.set_stylebox("pressed", type, _box(col.darkened(0.12), 8, 12, 10))
+	t.set_stylebox("hover_pressed", type, _box(col.darkened(0.06), 8, 12, 10))
+	t.set_stylebox("focus", type, ring)
+	for c: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+		t.set_color(c, type, ink)

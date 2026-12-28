@@ -1,0 +1,12 @@
+# Godot's own cache, rebuilt when the project opens
+.godot/
+/android/
+
+# Built apps and signing keys never go in the repository
+*.apk
+*.aab
+*.idsig
+*.keystore
+*.jks
+/build/
+.DS_Store
