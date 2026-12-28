@@ -8,8 +8,9 @@ extends Mission
 
 
 func _init() -> void:
-	title = "US Air"
-	intro = "St. Mihiel, France, September 1918. Fly a scout biplane in support of the infantry, clear the gun nests and get the squads moving."
+	name = "St. Mihiel"
+	date = "September 12, 1918"
+	intro = "Fly a scout biplane in support of the infantry, clear the gun nests and get the squads moving."
 	won_title = "The line is moving"
 	ground = "res://art/ground/st_mihiel"
 	ground_loop = Vector2i(15, 17)

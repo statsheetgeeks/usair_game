@@ -2,16 +2,27 @@ extends Node
 ## Runs the game: switches between screens, passes touches to the plane and saves settings.
 
 const SAVE := "user://us_air.cfg"
-const FIRST_MISSION := "res://missions/01_st_mihiel.gd"
+const MISSIONS := [
+	"res://missions/01_st_mihiel.gd",
+	"res://missions/02_balloon_line.gd",
+	"res://missions/03_lost_battalion.gd",
+	"res://missions/04_meuse_argonne.gd",
+]
 const TICK := 1.0 / 60.0
 
-enum State { TITLE, PLAY, PAUSED, LOST, WON }
+enum State { TITLE, BRIEF, PLAY, PAUSED, LOST, WON }
 
 var state := State.TITLE
 var sim: Sim
-var best := 0
+var missions: Array[Mission] = []
+var current := 0
+var tune := Sim.DEFAULTS.duplicate()
+var best: Array[int] = []
+var medals: Array = []           ## for each mission: [finished, special goal, 1 hit or none]
 var sound_on := true
-var _finger := -1
+var _finger := -1                ## the finger flying the plane
+var _action_finger := -1         ## the finger on the extra button
+var _taps := {}                  ## where and when each finger touched down
 
 @onready var view: Node2D = $View
 @onready var screens: CanvasLayer = $Screens
@@ -19,18 +30,19 @@ var _finger := -1
 
 
 func _ready() -> void:
-	var mission: Mission = load(FIRST_MISSION).new()
-	sim = Sim.new(mission)
-	sim.calm = DisplayServer.accessibility_should_reduce_animation() == 1
+	for file: String in MISSIONS:
+		missions.append(load(file).new())
+		best.append(0)
+		medals.append([false, false, false])
 	_load()
-	sim.sound.connect(sound.play)
-	sim.hinted.connect(_on_hint)
-	sim.player_hurt.connect(func() -> void: Input.vibrate_handheld(40))
-	sim.lost.connect(_on_lost)
-	sim.won.connect(_on_won)
-	view.sim = sim
-	view.art = Art.new(mission.ground)
-	screens.setup(sim, sound_on)
+	view.art = Art.new()
+	screens.setup(missions, tune, sound_on)
+	screens.show_medals(medals)
+	screens.chosen.connect(_on_chosen)
+	screens.next.connect(func() -> void: _on_chosen(current + 1))
+	screens.menu.connect(func() -> void:
+		_choose(0)
+		_show(State.TITLE))
 	screens.fly.connect(_on_fly)
 	screens.again.connect(_on_again)
 	screens.pause.connect(pause)
@@ -38,8 +50,25 @@ func _ready() -> void:
 	screens.sound_toggled.connect(_on_sound_toggled)
 	screens.tuned.connect(_save)
 	get_viewport().size_changed.connect(_fit)
-	_fit()
+	_choose(0)
 	_show(State.TITLE)
+
+
+## Load a mission so that it is ready to fly.
+func _choose(i: int) -> void:
+	current = i
+	sim = Sim.new(missions[i])
+	sim.tune = tune
+	sim.calm = DisplayServer.accessibility_should_reduce_animation() == 1
+	sim.sound.connect(sound.play)
+	sim.hinted.connect(_on_hint)
+	sim.player_hurt.connect(func() -> void: Input.vibrate_handheld(40))
+	sim.lost.connect(_on_lost)
+	sim.won.connect(_on_won)
+	view.art.load_ground(missions[i].ground)
+	view.sim = sim
+	screens.brief(missions[i])
+	_fit()
 
 
 func _physics_process(_dt: float) -> void:
@@ -47,11 +76,14 @@ func _physics_process(_dt: float) -> void:
 		sim.steer = _keys()
 		sim.step(TICK)
 		screens.update_hud(sim)
-	elif state == State.TITLE:
+	elif state == State.TITLE or state == State.BRIEF:
 		# The plane idles over the fields behind the title
 		var t := Time.get_ticks_msec() / 1500.0
 		sim.p.safe = 0.0
-		sim.p.y = sim.height * 0.37
+		sim.p.y = sim.height * (0.26 if state == State.TITLE else 0.32)
+		if sim.wingman:
+			sim.wingman.x = sim.p.x + 80.0
+			sim.wingman.y = sim.p.y + 50.0
 		if not sim.calm:
 			sim.p.x = 180.0 + sin(t) * 26.0
 			sim.p.bank = cos(t) * 0.5
@@ -60,15 +92,57 @@ func _physics_process(_dt: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
-		if event.pressed and _finger == -1 and state == State.PLAY:
-			_finger = event.index
-		elif not event.pressed and event.index == _finger:
-			_finger = -1
+		if event.pressed:
+			_touch(event.index, event.position)
+		else:
+			_release(event.index, event.position)
 	elif event is InputEventScreenDrag:
 		if event.index == _finger and state == State.PLAY:
 			sim.drag(event.relative)
 	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_P, KEY_ESCAPE]:
 		_toggle_pause()
+	elif event is InputEventKey and not event.echo and event.physical_keycode == KEY_SPACE and state == State.PLAY:
+		sim.press(event.pressed)
+		screens.press_action(event.pressed)
+		if event.pressed and sim.wingman:
+			_order_nearest()
+
+
+func _touch(finger: int, at: Vector2) -> void:
+	if state != State.PLAY:
+		return
+	if screens.action_area().has_point(at):
+		_action_finger = finger
+		sim.press(true)
+		screens.press_action(true)
+		return
+	_taps[finger] = [at, Time.get_ticks_msec()]
+	if _finger == -1:
+		_finger = finger
+
+
+func _release(finger: int, at: Vector2) -> void:
+	if finger == _action_finger:
+		_action_finger = -1
+		sim.press(false)
+		screens.press_action(false)
+	if finger == _finger:
+		_finger = -1
+	# A quick touch that didn't slide is a tap, which gives the wingman a target
+	if state == State.PLAY and _taps.has(finger):
+		var start: Array = _taps[finger]
+		if Time.get_ticks_msec() - start[1] < 300 and at.distance_to(start[0]) < 14.0:
+			sim.order(start[0].x - view.position.x, start[0].y)
+	_taps.erase(finger)
+
+
+func _order_nearest() -> void:
+	var nearest: Sim.Foe = null
+	for f in sim.foes:
+		if f.y > 0.0 and f != sim.wingman.target and (nearest == null or absf(f.x - sim.wingman.x) < absf(nearest.x - sim.wingman.x)):
+			nearest = f
+	if nearest:
+		sim.order(nearest.x, nearest.y)
 
 
 func _notification(what: int) -> void:
@@ -79,6 +153,8 @@ func _notification(what: int) -> void:
 		NOTIFICATION_WM_GO_BACK_REQUEST:   # Android's back button or swipe
 			if state == State.TITLE:
 				get_tree().quit()
+			elif state in [State.BRIEF, State.LOST, State.WON]:
+				screens.menu.emit()
 			else:
 				_toggle_pause()
 
@@ -101,7 +177,10 @@ func _toggle_pause() -> void:
 func _show(s: State) -> void:
 	state = s
 	_finger = -1
-	view.title = s == State.TITLE
+	_action_finger = -1
+	_taps.clear()
+	sim.action = false
+	view.title = s in [State.TITLE, State.BRIEF]
 	sound.loops(s in [State.PLAY, State.LOST, State.WON])
 	screens.open(State.keys()[s].to_lower())
 
@@ -126,6 +205,11 @@ func _fit() -> void:
 	screens.fit(view.position.x, top)
 
 
+func _on_chosen(i: int) -> void:
+	_choose(i)
+	_show(State.BRIEF)
+
+
 func _on_fly() -> void:
 	sim.start_over()
 	_show(State.PLAY)
@@ -147,11 +231,14 @@ func _on_lost(blame: String) -> void:
 
 
 func _on_won() -> void:
-	var record := sim.score > best
-	if record:
-		best = sim.score
-		_save()
-	screens.fill_won(sim, best, record)
+	var record := sim.score > best[current]
+	best[current] = maxi(best[current], sim.score)
+	var earned := [true, sim.mission.medal(sim)[0], sim.hits <= 1]
+	for i in 3:
+		medals[current][i] = medals[current][i] or earned[i]
+	_save()
+	screens.show_medals(medals)
+	screens.fill_won(sim, best[current], record, current == missions.size() - 1)
 	_show(State.WON)
 
 
@@ -164,17 +251,28 @@ func _on_sound_toggled(on: bool) -> void:
 func _load() -> void:
 	var f := ConfigFile.new()
 	if f.load(SAVE) == OK:
-		best = f.get_value("score", "best", 0)
+		best[0] = f.get_value("score", "best", 0)   # the first release saved mission 1 this way
+		for i in missions.size():
+			var key := _key(i)
+			best[i] = f.get_value(key, "best", best[i])
+			medals[i] = f.get_value(key, "medals", medals[i])
 		sound_on = f.get_value("settings", "sound", true)
-		for k: String in sim.tune:
-			sim.tune[k] = f.get_value("tune", k, sim.tune[k])
+		for k: String in tune:
+			tune[k] = f.get_value("tune", k, tune[k])
 	sound.set_on(sound_on)
 
 
 func _save() -> void:
 	var f := ConfigFile.new()
-	f.set_value("score", "best", best)
+	for i in missions.size():
+		f.set_value(_key(i), "best", best[i])
+		f.set_value(_key(i), "medals", medals[i])
 	f.set_value("settings", "sound", sound_on)
-	for k: String in sim.tune:
-		f.set_value("tune", k, sim.tune[k])
+	for k: String in tune:
+		f.set_value("tune", k, tune[k])
 	f.save(SAVE)
+
+
+## The name a mission is saved under, such as 01_st_mihiel. Don't rename mission files after a release.
+func _key(i: int) -> String:
+	return MISSIONS[i].get_file().get_basename()

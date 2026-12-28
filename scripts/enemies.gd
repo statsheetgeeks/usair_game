@@ -16,5 +16,5 @@ const KIND := {
 ## How each danger is named on the "Shot down" screen
 const BLAME := {
 	"scout": "enemy scouts", "twoseater": "two-seater gunners", "ace": "the ace",
-	"nest": "gun nests", "flak": "artillery", "ram": "collisions",
+	"nest": "gun nests", "flak": "artillery", "ram": "collisions", "balloon": "the guns around the balloons",
 }

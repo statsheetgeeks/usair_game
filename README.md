@@ -2,7 +2,16 @@
 
 A vertical scrolling plane shooter for phones, made with [Godot](https://godotengine.org) 4.8. Android comes first and iPhone later.
 
-Mission 1 (St. Mihiel, September 1918) is playable from start to finish.
+Chapter 1, World War I, is playable from start to finish:
+
+| Mission | What's new |
+| --- | --- |
+| 1. St. Mihiel | Fly, dodge and shoot |
+| 2. Balloon line | Fire bullets only work up close, and the guns get worse the longer you stay |
+| 3. The Lost Battalion | Hold **DROP** to fly low, let go to drop supplies |
+| 4. Meuse-Argonne | Tap an enemy to send your wingman after it, and keep three bombers safe |
+
+Every mission is open from the start while the game is being tested.
 
 ## Open the game on your computer
 
@@ -11,7 +20,7 @@ Mission 1 (St. Mihiel, September 1918) is playable from start to finish.
 3. In Godot's Project Manager, click **Import**, choose the `project.godot` file in the unzipped folder, and open it. The first time takes a minute while Godot prepares the pictures and sounds.
 4. Press **F5** (**Cmd+B** on a Mac), or the play button at the top right.
 
-Drag with the mouse to fly, or use the arrow keys. **P** pauses.
+Drag with the mouse to fly, or use the arrow keys. **P** pauses. **Space** is the extra button: it drops supplies in mission 3 and sends your wingman in mission 4.
 
 ## Put it on an Android phone from Godot
 
@@ -38,7 +47,8 @@ If Godot says **Could not install to device**, an older copy of US Air made on a
 
 | To change | Open |
 | --- | --- |
-| What appears in mission 1, when and where | `missions/01_st_mihiel.gd` |
+| What appears in a mission, when and where, and how hard it is | the files in `missions` |
+| The list of missions | `MISSIONS` in `scripts/main.gd` |
 | How strong each enemy is and what it scores | `scripts/enemies.gd` |
 | Plane handling, rate of fire, the 3-hit limit | the top of `scripts/sim.gd` |
 | Plane markings | `MARKINGS` in `scripts/art.gd` |
@@ -47,7 +57,7 @@ If Godot says **Could not install to device**, an older copy of US Air made on a
 
 Planes are drawn plain, and their markings are separate see-through pictures laid on top. Each folder in `art/markings` is one set:
 
-- `generic` has plain coloured stripes. The game uses this one now.
+- `generic` has plain colored stripes. The game uses this one now.
 - `historic` has 1918 roundels and crosses.
 
 To switch, change `"generic"` to `"historic"` in `scripts/art.gd`. To make a new set, copy a folder, repaint the pictures at the same size, and use the new folder's name.

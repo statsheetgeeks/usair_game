@@ -1,7 +1,10 @@
 extends CanvasLayer
 ## The score at the top of the screen, and the title, pause, lost and won panels.
 
+signal chosen(mission: int)
 signal fly
+signal next
+signal menu
 signal again
 signal pause
 signal resume
@@ -27,8 +30,18 @@ var _hud := HBoxContainer.new()
 var _hint := Label.new()
 var _panels := {}
 var _tune := {}
+var _picks: Array[Button] = []
+var _brief_title: Label
+var _brief_date: Label
+var _brief_text: Label
+var _won_title: Label
+var _won_text: Label
+var _next: Button
+var _action := Panel.new()
+var _action_on := false
+var _goal_caption: Label
 var _sliders := {}
-var _armour: Array[Panel] = []
+var _health: Array[Panel] = []
 var _freed: Label
 var _score: Label
 var _lost_why: Label
@@ -40,19 +53,35 @@ var _medals: VBoxContainer
 var _fade: Tween
 
 
-func setup(sim: Sim, sound_on: bool) -> void:
-	_tune = sim.tune
+func setup(missions: Array[Mission], tune: Dictionary, sound_on: bool) -> void:
+	_tune = tune
 	_frame.theme = _make_theme()
 	_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_frame.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_frame)
 	_build_hud()
 	_build_hint()
+	_build_action()
 
 	var title := _panel("title")
-	_heading(title, sim.mission.title, 46)
-	_text(title, sim.mission.intro)
-	_button(title, "Fly mission 1", fly.emit)
+	_heading(title, "US Air", 46)
+	_text(title, "Chapter 1: World War I, 1918")
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 8)
+	title.add_child(list)
+	for i in missions.size():
+		var b := _button(list, "%d.  %s" % [i + 1, missions[i].name], chosen.emit.bind(i))
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.draw.connect(_draw_medals.bind(b))
+		_picks.append(b)
+
+	var brief := _panel("brief")
+	_brief_title = _heading(brief, "", 32)
+	_brief_date = _text(brief, "")
+	_brief_date.add_theme_font_override("font", _bold)
+	_brief_text = _text(brief, "")
+	_button(brief, "Fly", fly.emit)
+	_button(brief, "All missions", menu.emit, true)
 
 	_build_pause(sound_on)
 
@@ -61,15 +90,52 @@ func setup(sim: Sim, sound_on: bool) -> void:
 	_lost_why = _text(lost, "")
 	_lost_help = _text(lost, "")
 	_again = _button(lost, "Fly again", again.emit)
+	_button(lost, "All missions", menu.emit, true)
 
 	var won := _panel("won")
-	_heading(won, sim.mission.won_title, 32)
+	_won_title = _heading(won, "", 32)
+	_won_text = _text(won, "")
 	_won_score = _heading(won, "", 40)
 	_won_best = _text(won, "")
 	_medals = VBoxContainer.new()
 	_medals.add_theme_constant_override("separation", 8)
 	won.add_child(_medals)
-	_button(won, "Fly it again", fly.emit)
+	_next = _button(won, "Next mission", next.emit)
+	var pair := HBoxContainer.new()
+	pair.add_theme_constant_override("separation", 10)
+	won.add_child(pair)
+	_button(pair, "Fly it again", fly.emit, true)
+	_button(pair, "All missions", menu.emit, true)
+
+
+## Get the screens ready for one mission.
+func brief(m: Mission) -> void:
+	_brief_title.text = m.name
+	_brief_date.text = m.date
+	_brief_text.text = m.intro
+	_goal_caption.text = m.goal_label
+	_won_title.text = m.won_title
+	_won_text.text = m.won_text
+	_won_text.visible = m.won_text != ""
+	_action_on = m.supplies
+	_hint.offset_top = -132.0 if m.supplies else -184.0 if m.bombers else -28.0
+	_hint.offset_bottom = _hint.offset_top
+
+
+## Show the medals earned so far on the mission list.
+func show_medals(earned: Array) -> void:
+	for i in _picks.size():
+		_picks[i].set_meta("medals", earned[i])
+		_picks[i].queue_redraw()
+
+
+## Where the extra button is, or an empty area when this mission has none.
+func action_area() -> Rect2:
+	return _action.get_global_rect().grow(8.0) if _action.visible else Rect2()
+
+
+func press_action(down: bool) -> void:
+	_action.modulate = Color(0.75, 0.75, 0.75) if down else Color.WHITE
 
 
 ## Show one screen: title, play, paused, lost or won.
@@ -78,6 +144,8 @@ func open(screen: String) -> void:
 		_panels[n].visible = n == screen
 	_hud.visible = screen == "play"
 	_hint.visible = screen == "play"
+	_action.visible = screen == "play" and _action_on
+	press_action(false)
 	if screen in _panels and not DisplayServer.is_touchscreen_available():
 		_first_button(_panels[screen]).grab_focus()
 
@@ -89,9 +157,9 @@ func fit(side: float, top: float) -> void:
 
 
 func update_hud(sim: Sim) -> void:
-	for i in _armour.size():
-		_armour[i].theme_type_variation = "ArmourOn" if i < sim.p.hp else "ArmourOff"
-	_freed.text = "%d of %d" % [sim.freed, sim.mission.squads()]
+	for i in _health.size():
+		_health[i].theme_type_variation = "HealthOn" if i < sim.p.hp else "HealthOff"
+	_freed.text = "%d of %d" % sim.progress()
 	_score.text = commas(sim.score)
 
 
@@ -107,18 +175,21 @@ func hint(text: String) -> void:
 
 func fill_lost(sim: Sim, blame: String) -> void:
 	_lost_why.text = "Most of the damage came from %s." % blame
+	if sim.p.hp > 0:
+		_lost_why.text = "All three bombers were lost. Send your wingman after the planes and guns that attack them."
 	_lost_help.text = "Enemy bullets will be a little slower next time." if sim.tries <= 2 else "Enemy bullets will stay slower until you finish."
 	_again.text = "Fly again from the checkpoint" if sim.checkpoint > 0 else "Fly again"
 
 
-func fill_won(sim: Sim, best: int, record: bool) -> void:
-	var squads := sim.mission.squads()
+func fill_won(sim: Sim, best: int, record: bool, last: bool) -> void:
+	_next.visible = not last
 	_won_score.text = commas(sim.score)
 	_won_best.text = "Your best so far" if record else "Best " + commas(best)
 	for c in _medals.get_children():
 		c.queue_free()
 	_medal(true, "Mission complete")
-	_medal(sim.freed >= squads - 1, "Free %d of %d squads (you freed %d)" % [squads - 1, squads, sim.freed])
+	var second := sim.mission.medal(sim)
+	_medal(second[0], second[1])
 	_medal(sim.hits <= 1, "Take 1 hit or none (you took %d)" % sim.hits)
 
 
@@ -145,14 +216,15 @@ func _build_hud() -> void:
 	var pips := HBoxContainer.new()
 	pips.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pips.add_theme_constant_override("separation", 4)
-	for i in Sim.ARMOUR:
+	for i in Sim.HEALTH:
 		var pip := Panel.new()
 		pip.custom_minimum_size = Vector2(11, 19)
 		pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pips.add_child(pip)
-		_armour.append(pip)
-	_hud_block("Armour").add_child(pips)
+		_health.append(pip)
+	_hud_block("Health").add_child(pips)
 	_freed = _hud_number("Squads freed")
+	_goal_caption = _freed.get_parent().get_child(0)
 	_score = _hud_number("Score")
 
 	var gap := Control.new()
@@ -207,6 +279,37 @@ func _build_hint() -> void:
 	_frame.add_child(_hint)
 
 
+## The extra button. main.gd handles its touches, so that it works while another finger is flying.
+func _build_action() -> void:
+	_action.theme_type_variation = "ActionButton"
+	_action.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_action.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_action.offset_left = -104
+	_action.offset_top = -112
+	_action.offset_right = -16
+	_action.offset_bottom = -24
+	var l := Label.new()
+	l.text = "DROP"
+	l.theme_type_variation = "HudNumber"
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_action.add_child(l)
+	_frame.add_child(_action)
+
+
+## Three small discs at the right of a mission button
+func _draw_medals(b: Button) -> void:
+	var earned: Array = b.get_meta("medals", [false, false, false])
+	for i in 3:
+		var c := Vector2(b.size.x - 70.0 + i * 24.0, b.size.y / 2.0)
+		if earned[i]:
+			b.draw_circle(c, 8.5, Color.WHITE, true, -1, true)
+			b.draw_circle(c, 5.0, Color("4a90d9"), true, -1, true)
+		else:
+			b.draw_arc(c, 7.5, 0, TAU, 24, Color(1, 1, 1, 0.55), 1.5, true)
+
+
 func _build_pause(sound_on: bool) -> void:
 	var v := _panel("paused")
 	_heading(v, "Paused", 32)
@@ -246,7 +349,11 @@ func _build_pause(sound_on: bool) -> void:
 		for k: String in _sliders:
 			_sliders[k].value = Sim.DEFAULTS[k]
 		tuned.emit(), true)
-	_button(v, "Restart mission", fly.emit, true)
+	var last := HBoxContainer.new()
+	last.add_theme_constant_override("separation", 10)
+	v.add_child(last)
+	_button(last, "Restart", fly.emit, true)
+	_button(last, "All missions", menu.emit, true)
 
 
 func _panel(screen: String) -> VBoxContainer:
@@ -367,12 +474,18 @@ func _make_theme() -> Theme:
 	t.set_color("font_color", "Hint", Color.WHITE)
 	t.set_stylebox("normal", "Hint", _box(Color(NAVY, 0.9), 8, 14, 9))
 
-	for v: String in ["ArmourOn", "ArmourOff"]:
-		var pip := _box(RED if v == "ArmourOn" else Color("0d2238aa"), 3)
+	for v: String in ["HealthOn", "HealthOff"]:
+		var pip := _box(RED if v == "HealthOn" else Color("0d2238aa"), 3)
 		pip.border_color = Color.WHITE
 		pip.set_border_width_all(1)
 		t.set_type_variation(v, "Panel")
 		t.set_stylebox("panel", v, pip)
+
+	var round := _box(Color(RED, 0.88), 44)
+	round.border_color = Color.WHITE
+	round.set_border_width_all(3)
+	t.set_type_variation("ActionButton", "Panel")
+	t.set_stylebox("panel", "ActionButton", round)
 
 	var track := _box(Color("0d2238"), 4, 0, 4)
 	var filled := _box(Color("9fcbe0"), 4, 0, 4)

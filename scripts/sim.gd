@@ -9,8 +9,12 @@ signal lost(blame: String)
 signal won
 
 const W := 360.0        ## the play area is always 360 units wide; its height depends on the phone
-const ARMOUR := 3       ## the most hits a plane can ever take
+const HEALTH := 3       ## the most hits a plane can ever take
 const MAX_GUN := 4
+const BALLOON_RANGE := 165.0   ## how close you must be to burn a guarded balloon, and how far its guns reach
+const BOMBER_HP := 11
+const DROP_AHEAD := 70.0       ## supplies land this far in front of the plane
+const DROP_REACH := 46.0       ## how near a group a parcel must land to count
 
 ## Feel settings. The sliders on the pause screen change these while you play.
 const DEFAULTS := {"handling": 1.25, "fire": 9.0, "shots": 1.0, "tough": 1.0}
@@ -21,11 +25,13 @@ class Player:
 	var y := 0.0
 	var last_x := NAN
 	var bank := 0.0
-	var hp := ARMOUR
+	var hp := HEALTH
 	var gun := 1
 	var safe := 1.5     ## seconds left during which nothing can hurt the plane
 	var cool := 0.0
 	var muzzle := 0.0
+	var low := 0.0      ## 0 at normal height, 1 at treetop height
+	var rear_cool := 0.0
 
 class Foe:
 	var type := ""
@@ -48,6 +54,11 @@ class Foe:
 	var dy := 0.0
 	var volleys := 0
 	var squad: Squad
+	var guarded := false   ## a balloon ringed by ground guns
+	var heat := 0.0        ## how angry those guns are, 0 to 1
+	var near := false      ## the player is inside a guarded balloon's ring
+	var at_bombers := false
+	var paired := false
 	var gone := false
 
 class Shot:
@@ -56,6 +67,7 @@ class Shot:
 	var vx := 0.0
 	var vy := 0.0
 	var by := ""
+	var at_bombers := false
 	var gone := false
 
 class Shell:
@@ -82,6 +94,40 @@ class Squad:
 	var wreck := false
 	var gone := false
 
+## A cut-off group of soldiers waiting for supplies
+class Pocket:
+	var x := 0.0
+	var y := -50.0
+	var seen := false
+	var shown := 0.0
+	var age := 0.0
+	var fed := false
+	var gone := false
+
+class Parcel:
+	var x := 0.0
+	var y := 0.0
+	var fall := 1.0     ## seconds until it lands
+	var landed := false
+	var gone := false
+
+class Wingman:
+	var x := W / 2 + 46.0
+	var y := 0.0
+	var bank := 0.0
+	var side := 1.0
+	var cool := 0.0
+	var target: Foe
+
+class Bomber:
+	var x := 0.0
+	var y := 0.0
+	var x0 := 0.0
+	var back := 0.0     ## distance up from the bottom of the screen
+	var hp := BOMBER_HP
+	var flash := 0.0
+	var gone := false
+
 class Fx:
 	var kind := ""
 	var x := 0.0
@@ -100,6 +146,7 @@ var tune := DEFAULTS.duplicate()
 var height := 640.0
 var calm := false       ## true when the phone asks for less motion: no shaking or freezing
 var steer := Vector2.ZERO
+var action := false     ## the extra button is being held
 var tries := 0          ## how many times in a row the player was shot down
 var hurt_by := {}
 
@@ -118,6 +165,20 @@ var shells: Array[Shell] = []
 var drops: Array[Drop] = []
 var squads: Array[Squad] = []
 var fx: Array[Fx] = []
+var pockets: Array[Pocket] = []
+var parcels: Array[Parcel] = []
+var bombers: Array[Bomber] = []
+var wingman: Wingman
+var balloons := 0       ## guarded balloons burned
+var supplied := 0       ## groups that got their supplies
+var wasted := 0         ## parcels that reached nobody
+var passes := 0         ## extra passes needed at balloons
+var ground_speed := 0.0
+var elapsed := 0.0      ## like time, but it keeps running while a gate holds the mission
+var detour := 0.0       ## extra ground covered while a gate held the mission
+var gate := {}          ## the wave that must be dealt with before the mission goes on
+var gate_target: RefCounted
+var gate_wait := 0.0
 var queue: Array[Dictionary] = []
 var next_wave := 0
 var next_hint := 0
@@ -150,38 +211,106 @@ func retry() -> void:
 func reset(cp := 0, keep := {}) -> void:
 	checkpoint = cp
 	time = mission.checkpoints[cp]
-	scroll = time * mission.scroll
+	elapsed = time
+	detour = keep.get("detour", 0.0)
+	scroll = time * mission.scroll + detour
+	balloons = keep.get("balloons", 0)
+	supplied = keep.get("supplied", 0)
+	wasted = keep.get("wasted", 0)
+	passes = keep.get("passes", 0)
 	score = keep.get("score", 0)
 	freed = keep.get("freed", 0)
 	hits = keep.get("hits", 0)
 	p = Player.new()
-	p.y = height * 0.78
+	p.y = height * mission.start_y
 	p.gun = keep.get("gun", 1)
-	for list: Array in [foes, shots, fire, shells, drops, squads, fx, queue]:
+	for list: Array in [foes, shots, fire, shells, drops, squads, fx, queue, pockets, parcels, bombers]:
 		list.clear()
 	shake = 0.0
 	freeze = 0.0
 	won_for = 0.0
 	dead_for = 0.0
+	action = false
+	gate = {}
+	gate_target = null
+	wingman = null
+	if mission.wingman:
+		wingman = Wingman.new()
+		wingman.y = p.y + 26.0
+	var fleet: Array = keep.get("bombers", [1, 1, 1] if mission.bombers else [])
+	for i in fleet.size():
+		var b := Bomber.new()
+		b.x0 = 180.0 + [0.0, -88.0, 88.0][i]
+		b.back = [118.0, 66.0, 66.0][i]
+		b.x = b.x0
+		b.y = height - b.back
+		b.gone = fleet[i] == 0
+		bombers.append(b)
 	next_wave = mission.waves.filter(func(w: Dictionary) -> bool: return w.t < time).size()
 	next_hint = mission.hints.filter(func(h: Dictionary) -> bool: return h.t < time).size()
 	_save()
 
 
 func _save() -> void:
-	saved = {"score": score, "freed": freed, "hits": hits, "gun": p.gun}
+	saved = {"score": score, "freed": freed, "hits": hits, "gun": p.gun, "detour": detour, "balloons": balloons,
+		"supplied": supplied, "wasted": wasted, "passes": passes, "bombers": bombers.map(func(b: Bomber) -> int: return 0 if b.gone else 1)}
 
 
 ## Move the plane by a finger's movement on the screen.
 func drag(by: Vector2) -> void:
 	if dead_for > 0.0:
 		return
-	_place(p.x + by.x * tune.handling, p.y + by.y * tune.handling)
+	var k: float = tune.handling * mission.handling
+	_place(p.x + by.x * k, p.y + by.y * k)
 
 
 func _place(x: float, y: float) -> void:
 	p.x = clampf(x, 18.0, W - 18.0)
 	p.y = clampf(y, 70.0, height - 34.0)
+
+
+## The extra button was pressed or let go. What it does depends on the plane.
+func press(down: bool) -> void:
+	if dead_for > 0.0 or won_for > 0.0:
+		action = false
+		return
+	if mission.supplies:
+		if action and not down:
+			if p.low > 0.6:
+				_drop_parcel()
+			else:
+				_say(p.x, p.y - 40.0, "Hold longer to fly low", -10, 1.0, true)
+		action = down
+
+
+## Send the wingman after the enemy at this spot. Returns false if there is none.
+func order(x: float, y: float) -> bool:
+	if wingman == null or dead_for > 0.0 or won_for > 0.0:
+		return false
+	var best: Foe = null
+	var reach := 46.0
+	for f in foes:
+		var d := Vector2(f.x - x, f.y - y).length()
+		if not f.gone and f.y > -10.0 and d < reach + f.r * 0.5:
+			reach = d - f.r * 0.5
+			best = f
+	if best == null:
+		return false
+	wingman.target = best
+	sound.emit("order")
+	return true
+
+
+## How far along the mission's own goal is: [done, total]
+func progress() -> Array[int]:
+	match mission.goal:
+		"balloons":
+			return [balloons, mission.count("balloon")]
+		"supplies":
+			return [supplied, mission.count("pocket")]
+		"bombers":
+			return [bombers.filter(func(b: Bomber) -> bool: return not b.gone).size(), 3]
+	return [freed, mission.count("nest")]
 
 
 # ---- One tick of the game (1/60 second)
@@ -190,33 +319,46 @@ func step(dt: float) -> void:
 	if freeze > 0.0:
 		freeze -= dt
 		return
-	time += dt
-	scroll += mission.scroll * dt
+	elapsed += dt
+	ground_speed = mission.scroll * (1.0 - 0.45 * p.low)
+	scroll += ground_speed * dt
+	if gate.is_empty():
+		time += dt
+	detour = scroll - time * mission.scroll
 	shake *= 0.88
 	p.safe -= dt
 	_checkpoints()
 	while next_wave < mission.waves.size() and mission.waves[next_wave].t <= time:
 		var w := mission.waves[next_wave]
 		next_wave += 1
+		if w.type == "end":
+			won_for = 0.01
+			fire.clear()
+			continue
 		for i: int in w.get("n", 1):
-			queue.append({"at": time + w.get("gap", 0.0) * i, "i": i, "wave": w})
-	var due := queue.filter(func(q: Dictionary) -> bool: return q.at <= time)
-	queue = queue.filter(func(q: Dictionary) -> bool: return q.at > time)
+			queue.append({"at": elapsed + w.get("gap", 0.0) * i, "i": i, "wave": w})
+	var due := queue.filter(func(q: Dictionary) -> bool: return q.at <= elapsed)
+	queue = queue.filter(func(q: Dictionary) -> bool: return q.at > elapsed)
 	for q: Dictionary in due:
 		_make(q.wave, q.i)
 	if next_hint < mission.hints.size() and time >= mission.hints[next_hint].t:
 		next_hint += 1
 		hinted.emit(mission.hints[next_hint - 1])
 
+	_step_gate(dt)
 	if dead_for == 0.0:
 		_fly(dt)
+	if wingman:
+		_step_wingman(dt)
+	_step_bombers(dt)
+	_step_supplies(dt)
 	_step_foes(dt)
 	_step_shots(dt)
 	_step_fire(dt)
 	_step_shells(dt)
 	_step_drops(dt)
 	for s in squads:
-		s.y += mission.scroll * dt
+		s.y += ground_speed * dt
 		if s.free:
 			s.age += dt
 			s.y -= minf(1.0, s.age * 2.0) * 88.0 * dt
@@ -241,7 +383,7 @@ func _checkpoints() -> void:
 	for i in mission.checkpoints.size():
 		if i > checkpoint and time >= mission.checkpoints[i] and dead_for == 0.0:
 			checkpoint = i
-			p.hp = ARMOUR
+			p.hp = HEALTH
 			_save()
 			_say(W / 2, height * 0.3, "Checkpoint, plane repaired", 0.0, 1.6, true)
 
@@ -249,7 +391,7 @@ func _checkpoints() -> void:
 func _fly(dt: float) -> void:
 	var before := p.x
 	if steer != Vector2.ZERO:
-		var speed: float = (0.71 if steer.x != 0.0 and steer.y != 0.0 else 1.0) * 190.0 * tune.handling * dt
+		var speed: float = (0.71 if steer.x != 0.0 and steer.y != 0.0 else 1.0) * 190.0 * tune.handling * mission.handling * dt
 		_place(p.x + signf(steer.x) * speed, p.y + signf(steer.y) * speed)
 	if is_nan(p.last_x):
 		p.last_x = before
@@ -272,6 +414,9 @@ func _fly(dt: float) -> void:
 			_shoot(-14, 0)
 			_shoot(14, 0)
 	p.muzzle -= dt
+	p.low = move_toward(p.low, 1.0 if action else 0.0, dt * 2.5)
+	if mission.rear_gunner:
+		_rear_gun(dt)
 	if p.hp <= 1 and randf() < 0.3:
 		_puff(p.x, p.y, "smoke", 0, 70, 5, 0.6)
 
@@ -283,6 +428,24 @@ func _shoot(x: float, a: float) -> void:
 	s.vx = sin(a) * 520.0
 	s.vy = -cos(a) * 520.0
 	shots.append(s)
+
+
+## The DH-4's second crewman shoots at enemies beside and behind the plane.
+func _rear_gun(dt: float) -> void:
+	p.rear_cool -= dt
+	if p.rear_cool > 0.0 or won_for > 0.0:
+		return
+	for f in foes:
+		if not f.gone and not f.ground and f.y > p.y - 70.0 and _near(f.x, f.y, p.x, p.y, 200.0):
+			var a := atan2(f.y - p.y - 14.0, f.x - p.x)
+			var s := Shot.new()
+			s.x = p.x
+			s.y = p.y + 14.0
+			s.vx = cos(a) * 440.0
+			s.vy = sin(a) * 440.0
+			shots.append(s)
+			p.rear_cool = 0.16
+			return
 
 
 func _step_foes(dt: float) -> void:
@@ -304,6 +467,9 @@ func _step_shots(dt: float) -> void:
 			var hit := absf(f.x - b.x) < 27.0 and absf(f.y - b.y) < 54.0 if f.type == "balloon" else _near(f.x, f.y, b.x, b.y, f.r + 3.0)
 			if hit:
 				b.gone = true
+				if f.guarded and not f.near:   # fire bullets only work up close
+					_puff(b.x, b.y, "smoke", 0, 30, 3, 0.2)
+					break
 				f.hp -= 1
 				f.flash = 0.05
 				sound.emit("hit")
@@ -321,6 +487,12 @@ func _step_fire(dt: float) -> void:
 			if p.safe <= 0.0:
 				b.gone = true
 			_hurt(b.by)
+		elif b.at_bombers:
+			for a in bombers:
+				if not a.gone and _near(b.x, b.y, a.x, a.y, 20.0):
+					b.gone = true
+					_hit_bomber(a, 1)
+					break
 
 
 func _step_shells(dt: float) -> void:
@@ -331,6 +503,9 @@ func _step_shells(dt: float) -> void:
 			_boom(s.x, s.y, 1.3)
 			if _near(s.x, s.y, p.x, p.y, s.r):
 				_hurt("flak")
+			for a in bombers:
+				if not a.gone and _near(s.x, s.y, a.x, a.y, s.r):
+					_hit_bomber(a, 3)
 
 
 func _step_drops(dt: float) -> void:
@@ -343,8 +518,132 @@ func _step_drops(dt: float) -> void:
 			if d.kind == "crate":
 				p.gun = mini(MAX_GUN, p.gun + 1)
 			else:
-				p.hp = mini(ARMOUR, p.hp + 1)
+				p.hp = mini(HEALTH, p.hp + 1)
 			_say(d.x, d.y, "Wider fire" if d.kind == "crate" else "Repaired", -25, 1.0, true)
+
+
+## The wingman flies beside you until you name a target, then hunts it until it is gone.
+func _step_wingman(dt: float) -> void:
+	var g := wingman
+	if g.target and (g.target.gone or g.target.y > height - 60.0 or not foes.has(g.target)):
+		g.target = null
+	if p.x < 70.0:
+		g.side = 1.0
+	elif p.x > W - 70.0:
+		g.side = -1.0
+	var to := Vector2(p.x + g.side * 48.0, p.y + 26.0)
+	if g.target:
+		to = Vector2(g.target.x, clampf(g.target.y + 120.0, 110.0, height - 60.0))
+	var before := g.x
+	var go := (Vector2(to.x - g.x, to.y - g.y) * 6.0).limit_length(330.0)
+	g.x = clampf(g.x + go.x * dt, 18.0, W - 18.0)
+	g.y += go.y * dt
+	g.bank += (clampf((g.x - before) / dt / 260.0, -1.0, 1.0) - g.bank) * minf(1.0, dt * 10.0)
+	g.cool -= dt
+	if g.target and g.cool <= 0.0 and absf(g.target.x - g.x) < 16.0 and g.target.y < g.y - 30.0:
+		g.cool = 0.12
+		for side: float in [-4.0, 4.0]:
+			var s := Shot.new()
+			s.x = g.x + side
+			s.y = g.y - 24.0
+			s.vy = -520.0
+			shots.append(s)
+
+
+func _step_bombers(dt: float) -> void:
+	for i in bombers.size():
+		var b := bombers[i]
+		b.flash = maxf(0.0, b.flash - dt)
+		b.x = b.x0 + sin(elapsed * 0.5 + i) * 7.0
+		b.y = height - b.back + sin(elapsed * 0.7 + i * 2.0) * 4.0 - won_for * won_for * 70.0
+		if not b.gone and b.hp <= 3 and randf() < 0.25:
+			_puff(b.x + 14.0, b.y, "smoke", 0, 60, 5, 0.6)
+
+
+func _hit_bomber(b: Bomber, damage: int) -> void:
+	if won_for > 0.0 or dead_for > 0.0:
+		return
+	b.hp -= damage
+	b.flash = 0.08
+	sound.emit("hit")
+	if b.hp <= 0:
+		b.gone = true
+		_boom(b.x, b.y, 2.0)
+		_say(b.x, b.y - 20.0, "Bomber lost", -16, 1.5, true)
+		if bombers.all(func(a: Bomber) -> bool: return a.gone):
+			dead_for = 0.01
+
+
+func _step_supplies(dt: float) -> void:
+	for k in pockets:
+		k.age += dt
+		k.y += ground_speed * dt
+		if not k.seen and dead_for == 0.0 and _near(k.x, k.y, p.x, p.y, 190.0):
+			k.seen = true
+			_say(k.x, k.y - 40.0, "Found them", -14, 1.2, true)
+		if k.seen:
+			k.shown = minf(1.0, k.shown + dt * 3.0)
+	for c in parcels:
+		c.y += ground_speed * dt
+		if c.landed:
+			continue
+		c.fall -= dt
+		if c.fall <= 0.0:
+			c.landed = true
+			_land(c)
+
+
+func _drop_parcel() -> void:
+	var c := Parcel.new()
+	c.x = p.x
+	c.y = p.y - DROP_AHEAD
+	parcels.append(c)
+	sound.emit("drop")
+
+
+func _land(c: Parcel) -> void:
+	for k in pockets:
+		var miss := Vector2(k.x - c.x, k.y - c.y).length()
+		if miss < DROP_REACH and not k.fed:
+			k.fed = true
+			k.seen = true
+			supplied += 1
+			var spot_on := miss < 18.0
+			score += 1500 if spot_on else 1000
+			sound.emit("good")
+			_say(k.x, k.y - 30.0, "Right on target +1500" if spot_on else "Supplies delivered +1000", -16, 1.5, true)
+			return
+	wasted += 1
+	_say(c.x, c.y - 14.0, "Missed", -14, 1.0, true)
+
+
+# ---- Gates: something the mission waits for
+
+func _step_gate(dt: float) -> void:
+	if gate.is_empty() or dead_for > 0.0:
+		return
+	if gate_target and not gate_target.gone:
+		if gate_target.y < height + 40.0:
+			if gate.type == "pocket" and gate_target.fed:
+				gate = {}
+			return
+		gate_target.gone = true
+	elif gate_target and gate.type == "balloon":   # it burned
+		gate = {}
+		return
+	if gate.type == "pocket" and supplied >= mission.supplies_needed:
+		gate = {}
+		return
+	# It slipped past, so circle round for another try
+	if gate_target:
+		gate_wait = 1.5
+		gate.hp = gate_target.hp if gate.type == "balloon" else 0
+		gate_target = null
+		passes += 1
+		_say(W / 2, height * 0.3, "Circling round for another pass", 0, 1.6, true)
+	gate_wait -= dt
+	if gate_wait <= 0.0:
+		_make(gate, 0)
 
 
 ## Forget everything that is finished or has left the screen.
@@ -357,19 +656,36 @@ func _tidy() -> void:
 	shells = shells.filter(live)
 	drops = drops.filter(live)
 	squads = squads.filter(live)
+	pockets = pockets.filter(live)
+	parcels = parcels.filter(live)
 	fx = fx.filter(func(e: Fx) -> bool: return e.age < e.life)
 
 
 # ---- Enemies
 
 func _make(w: Dictionary, i: int) -> void:
+	if w.get("gate", false):
+		gate = w.duplicate()
+	if w.type == "pocket":
+		var k := Pocket.new()
+		k.x = w.x
+		pockets.append(k)
+		if w.get("gate", false):
+			gate_target = k
+		return
 	var kind: Dictionary = Enemies.KIND[w.type]
 	var f := Foe.new()
 	f.type = w.type
 	f.move = w.get("move", "")
 	f.i = i
 	f.max_hp = ceili(kind.hp * tune.tough)
-	f.hp = f.max_hp
+	if w.has("strength"):
+		f.max_hp = ceili(w.strength * tune.tough)
+	f.hp = w.get("hp", f.max_hp)
+	f.at_bombers = w.get("at_bombers", false)
+	f.guarded = w.get("guarded", false)
+	if w.get("gate", false):
+		gate_target = f
 	f.r = kind.r
 	f.ground = kind.get("ground", false)
 	f.cool = 1.2 + i * 0.25
@@ -380,10 +696,19 @@ func _make(w: Dictionary, i: int) -> void:
 		f.y -= absi(o) * 34.0
 	elif f.move == "dive":
 		f.x = 60.0 + (i * 137) % 240
+	elif f.move == "raid":
+		f.x += (i - (w.get("n", 1) - 1) / 2.0) * 70.0
+	elif f.move == "flankL" or f.move == "flankR":
+		f.x = 32.0 if f.move == "flankL" else W - 32.0
+		f.y = height + 34.0
+		f.ang = 0.0
 	if f.type == "balloon":
 		f.y = -70.0
+	if f.type == "ace" and w.get("n", 1) > 1:
+		f.paired = true
+		f.age = i * PI / 0.9
 	f.x0 = f.x
-	if f.type == "nest":
+	if f.type == "nest" and w.get("squad", true):
 		var s := Squad.new()
 		s.x = f.x + (-34.0 if f.x > 180.0 else 34.0)
 		s.y = 62.0
@@ -397,10 +722,14 @@ func _move(f: Foe, dt: float) -> void:
 	var ox := f.x
 	var oy := f.y
 	f.age += dt
-	f.cool -= dt
+	f.cool -= dt * mission.pace * (1.0 + 0.6 * p.low if f.ground else 1.0)
 	f.flash = maxf(0.0, f.flash - dt)
+	if f.guarded:
+		f.y += ground_speed * dt
+		_guard(f, dt)
+		return
 	if f.ground:
-		f.y += mission.scroll * dt
+		f.y += ground_speed * dt
 	elif f.type == "ace":
 		_ace(f, dt)
 		return
@@ -418,6 +747,12 @@ func _move(f: Foe, dt: float) -> void:
 		f.y = 70.0 + sin(f.age * 1.5) * 95.0 + f.age * 24.0
 	elif f.move == "dive":
 		_dive(f, dt)
+	elif f.move == "raid":
+		_raid(f, dt)
+		return
+	elif f.move == "flankL" or f.move == "flankR":
+		f.y -= (95.0 if f.y > height * 0.5 else 60.0) * dt
+		f.x = f.x0 + sin(f.age * 1.6) * 14.0
 	if not f.ground:
 		var turn := atan2((f.x - ox) / dt, -(f.y - oy) / dt)
 		if f.type == "twoseater":
@@ -427,7 +762,8 @@ func _move(f: Foe, dt: float) -> void:
 		f.ang += angle_difference(f.ang, turn) * minf(1.0, dt * 9.0)
 	if f.type == "twoseater" and f.hp < f.max_hp * 0.5 and randf() < 0.2:
 		_puff(f.x, f.y, "smoke", 0, -40, 5, 0.5)
-	if f.cool <= 0.0 and f.y > 16.0 and f.y < height * 0.62:
+	var reach := height * (0.92 if f.move.begins_with("flank") else 0.62)
+	if f.cool <= 0.0 and f.y > 16.0 and f.y < reach:
 		_attack(f)
 
 
@@ -450,6 +786,49 @@ func _dive(f: Foe, dt: float) -> void:
 		f.y += f.dy * dt
 
 
+## Slide in above the bombers, shoot at them for a while, then break away.
+func _raid(f: Foe, dt: float) -> void:
+	var hold := height * 0.3 + f.i * 26.0
+	var ox := f.x
+	if f.age < 11.0:
+		f.y += clampf(hold - f.y, -40.0, 110.0) * minf(1.0, dt * 2.2)
+		f.x = clampf(f.x0 + sin(f.age * 0.9 + f.i) * 46.0, 24.0, W - 24.0)
+	else:
+		f.y -= 120.0 * dt
+	var turn := PI + clampf((f.x - ox) / dt / 200.0, -0.4, 0.4) if f.age < 11.0 else 0.0
+	f.ang += angle_difference(f.ang, turn) * minf(1.0, dt * 5.0)
+	if f.cool <= 0.0 and f.age > 2.0 and f.age < 11.0:
+		var mark := _bomber_near(f.x)
+		if mark:
+			_bullet(f, atan2(mark.y - f.y, mark.x - f.x), 150.0)
+			fire[-1].at_bombers = true
+		f.cool = 1.3
+	if f.age > 11.0 and f.y < -30.0:
+		f.gone = true
+
+
+func _bomber_near(x: float) -> Bomber:
+	var best: Bomber = null
+	for b in bombers:
+		if not b.gone and (best == null or absf(b.x - x) < absf(best.x - x)):
+			best = b
+	return best
+
+
+## A guarded balloon's guns stay quiet until you come close, then grow fiercer the longer you stay.
+func _guard(f: Foe, dt: float) -> void:
+	f.near = dead_for == 0.0 and f.y > -40.0 and _near(f.x, f.y, p.x, p.y, BALLOON_RANGE)
+	f.heat = clampf(f.heat + (dt / 6.0 if f.near else -dt / 2.5), 0.0, 1.0)
+	if f.near and f.cool <= 0.0:
+		f.volleys += 1
+		var side := -46.0 if f.volleys % 2 else 46.0
+		var a := atan2(p.y - f.y - 34.0, p.x - f.x - side) + (randf() - 0.5) * 0.5 * f.heat
+		_bullet(f, a, 105.0 + 45.0 * f.heat)
+		fire[-1].x = f.x + side + cos(a) * 12.0
+		fire[-1].y = f.y + 34.0 + sin(a) * 12.0
+		f.cool = lerpf(1.4, 0.3, f.heat)
+
+
 func _attack(f: Foe) -> void:
 	match f.type:
 		"nest":
@@ -465,20 +844,21 @@ func _attack(f: Foe) -> void:
 			f.cool = 1.9
 		"flak":
 			var s := Shell.new()
-			s.x = p.x
-			s.y = maxf(height * 0.3, p.y)
+			var mark := _bomber_near(f.x) if f.at_bombers else null
+			s.x = mark.x if mark else p.x
+			s.y = mark.y if mark else maxf(height * 0.3, p.y)
 			shells.append(s)
 			sound.emit("warn")
-			f.cool = 2.1
+			f.cool = 3.2 if f.at_bombers else 2.1
 
 
 ## The ace changes tactics as it takes damage: aimed bursts, then fans, then a sweeping stream.
 func _ace(f: Foe, dt: float) -> void:
 	var life := float(f.hp) / f.max_hp
 	f.ang = PI + cos(f.age * 0.9) * -0.22
-	f.y += (height * 0.2 - f.y) * minf(1.0, dt * 1.6)
+	f.y += (height * (0.29 if f.paired and f.i else 0.2) - f.y) * minf(1.0, dt * 1.6)
 	f.x = 180.0 + sin(f.age * 0.9) * (128.0 if life < 0.5 else 105.0)
-	if f.age < 2.0:
+	if f.age - (f.i * PI / 0.9 if f.paired else 0.0) < 2.0:
 		f.hp = f.max_hp
 		return
 	if f.cool > 0.0:
@@ -497,6 +877,8 @@ func _ace(f: Foe, dt: float) -> void:
 		for spread: float in [0.0, 0.5, -0.5]:
 			_bullet(f, PI / 2.0 + a + spread, 128.0)
 		f.cool = 0.19 if f.volleys % 16 else 1.6
+	if f.paired:
+		f.cool *= 1.15
 
 
 func _aim(f: Foe, spread: float, speed: float) -> void:
@@ -505,7 +887,7 @@ func _aim(f: Foe, spread: float, speed: float) -> void:
 
 ## After each loss enemy bullets slow by 10%, up to 20%, so a stuck player can get through.
 func _bullet(f: Foe, a: float, speed: float) -> void:
-	var v: float = speed * tune.shots * (1.0 - 0.1 * mini(2, tries))
+	var v: float = speed * tune.shots * mission.bullet_speed * (1.0 - 0.1 * mini(2, tries))
 	var b := Shot.new()
 	b.x = f.x + cos(a) * f.r * 0.8
 	b.y = f.y + sin(a) * f.r * 0.8
@@ -523,6 +905,8 @@ func _kill(f: Foe) -> void:
 	score += points
 	_boom(f.x, f.y, 3.0 if f.type == "ace" else 2.1 if f.type == "balloon" else f.r / 18.0)
 	_say(f.x, f.y, "+%d" % points, -30, 0.8)
+	if f.guarded:
+		balloons += 1
 	if f.ground and f.type != "balloon":
 		var w := Squad.new()
 		w.wreck = true
@@ -538,9 +922,9 @@ func _kill(f: Foe) -> void:
 		var d := Drop.new()
 		d.x = f.x
 		d.y = f.y
-		d.kind = "repair" if p.hp < ARMOUR or p.gun >= MAX_GUN else "crate"
+		d.kind = "repair" if p.hp < HEALTH or p.gun >= MAX_GUN else "crate"
 		drops.append(d)
-	if f.type == "ace":
+	if f.type == "ace" and foes.all(func(o: Foe) -> bool: return o.gone or o.type != "ace"):
 		for b in fire:
 			b.gone = true
 		won_for = 0.01

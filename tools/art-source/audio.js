@@ -32,6 +32,8 @@ const SND = (() => {
     bigboom: [1.15, 0, () => { hiss(0, 1.1, 1, 500, out); tone(110, 0, .7, .5, 'sine', out, 35); }],
     hurt: [.4, 0, () => { hiss(0, .3, .7, 2500, out); tone(320, 0, .35, .3, 'sawtooth', out, 70); }],
     good: [.45, 0, () => [67, 71, 74, 79].forEach((n, i) => tone(hz(n + 5), i * .07, .2, .16, 'triangle', out))],
+    order: [.3, 0, () => { tone(620, 0, .12, .16, 'triangle', out); tone(930, .09, .18, .16, 'triangle', out); }],
+    drop: [.5, 0, () => tone(900, 0, .45, .12, 'sine', out, 300)],
     warn: [1.05, 0, () => tone(1500, 0, 1, .05, 'sine', out, 500)]
   };
   async function render(name) {

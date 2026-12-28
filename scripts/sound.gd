@@ -2,7 +2,7 @@ extends Node
 ## Plays the sounds. Each one is a WAV file in /audio.
 
 ## The shortest time allowed between two plays of the same sound, so that busy moments don't get harsh
-const GAP := {"gun": 0.1, "hit": 0.05, "boom": 0.04, "bigboom": 0.04, "hurt": 0.1, "good": 0.1, "warn": 0.2}
+const GAP := {"gun": 0.1, "hit": 0.05, "boom": 0.04, "bigboom": 0.04, "hurt": 0.1, "good": 0.1, "warn": 0.2, "order": 0.1, "drop": 0.1}
 const LOOPS := ["march", "engine"]
 
 var _players := {}
