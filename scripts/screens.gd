@@ -2,8 +2,10 @@ extends CanvasLayer
 ## The score at the top of the screen, and the title, pause, lost and won panels.
 
 signal chosen(mission: int)
+signal level_chosen(level: int)
 signal fly
 signal next
+signal replay
 signal menu
 signal again
 signal pause
@@ -14,6 +16,11 @@ signal sound_toggled(on: bool)
 const NAVY := Color("14314f")
 const RED := Color("c8322b")
 const PALE := Color("d5e6f0")
+const LEVEL_NOTES := [
+	"Checkpoints repair your plane, and the bigger enemies always drop a crate or repair.",
+	"Enemies fire 15% faster and are 15% tougher. Half the usual crates and repairs, and none at checkpoints.",
+	"Enemies fire 30% faster and are 30% tougher. A quarter of the usual crates and repairs, and none at checkpoints.",
+]
 const SLIDERS := [
 	# label, setting, lowest, highest, step
 	["Plane handling", "handling", 0.7, 2.0, 0.05],
@@ -31,19 +38,34 @@ var _hint := Label.new()
 var _panels := {}
 var _tune := {}
 var _picks: Array[Button] = []
+var _brief_top: Control            ## keeps the page clear of the camera cutout
 var _brief_title: Label
 var _brief_date: Label
-var _brief_text: Label
+var _brief_scroll: ScrollContainer
+var _brief_list: VBoxContainer      ## filled again for each mission
+var _levels: Array[Button] = []
+var _level_note: Label
+var _fly: Button
 var _won_title: Label
 var _won_text: Label
 var _next: Button
+var _replay: Button
+var _unlocked: Label
 var _action := Panel.new()
 var _action_on := false
+var _action_label := Label.new()
+var _chapters: Array[Control] = []
+var _chapter_names: Array = []
+var _chapter := 0
+var _chapter_label: Label
+var _back: Button
+var _forward: Button
 var _goal_caption: Label
 var _sliders := {}
 var _health: Array[Panel] = []
 var _freed: Label
 var _score: Label
+var _lost_title: Label
 var _lost_why: Label
 var _lost_help: Label
 var _again: Button
@@ -53,7 +75,7 @@ var _medals: VBoxContainer
 var _fade: Tween
 
 
-func setup(missions: Array[Mission], tune: Dictionary, sound_on: bool) -> void:
+func setup(missions: Array[Mission], chapters: Array, tune: Dictionary, sound_on: bool) -> void:
 	_tune = tune
 	_frame.theme = _make_theme()
 	_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -65,28 +87,34 @@ func setup(missions: Array[Mission], tune: Dictionary, sound_on: bool) -> void:
 
 	var title := _panel("title")
 	_heading(title, "US Air", 46)
-	_text(title, "Chapter 1: World War I, 1918")
-	var list := VBoxContainer.new()
-	list.add_theme_constant_override("separation", 8)
-	title.add_child(list)
+	_chapter_names = chapters
+	var nav := HBoxContainer.new()
+	nav.add_theme_constant_override("separation", 10)
+	title.add_child(nav)
+	_back = _arrow(nav, -1)
+	_chapter_label = _text(nav, "")
+	_chapter_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_chapter_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_chapter_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_forward = _arrow(nav, 1)
+	for c in chapters.size():
+		var list := VBoxContainer.new()
+		list.add_theme_constant_override("separation", 8)
+		title.add_child(list)
+		_chapters.append(list)
+	var number := 0
 	for i in missions.size():
-		var b := _button(list, "%d.  %s" % [i + 1, missions[i].name], chosen.emit.bind(i))
+		number = 1 if i == 0 or missions[i].chapter != missions[i - 1].chapter else number + 1
+		var b := _button(_chapters[missions[i].chapter], "%d.  %s" % [number, missions[i].name], chosen.emit.bind(i))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.draw.connect(_draw_medals.bind(b))
 		_picks.append(b)
 
-	var brief := _panel("brief")
-	_brief_title = _heading(brief, "", 32)
-	_brief_date = _text(brief, "")
-	_brief_date.add_theme_font_override("font", _bold)
-	_brief_text = _text(brief, "")
-	_button(brief, "Fly", fly.emit)
-	_button(brief, "All missions", menu.emit, true)
-
+	_build_brief()
 	_build_pause(sound_on)
 
 	var lost := _panel("lost")
-	_heading(lost, "Shot down", 32)
+	_lost_title = _heading(lost, "Shot down", 32)
 	_lost_why = _text(lost, "")
 	_lost_help = _text(lost, "")
 	_again = _button(lost, "Fly again", again.emit)
@@ -100,32 +128,86 @@ func setup(missions: Array[Mission], tune: Dictionary, sound_on: bool) -> void:
 	_medals = VBoxContainer.new()
 	_medals.add_theme_constant_override("separation", 8)
 	won.add_child(_medals)
+	_unlocked = _text(won, "")
+	_unlocked.add_theme_font_override("font", _bold)
+	_unlocked.add_theme_color_override("font_color", Color.WHITE)
 	_next = _button(won, "Next mission", next.emit)
 	var pair := HBoxContainer.new()
 	pair.add_theme_constant_override("separation", 10)
 	won.add_child(pair)
-	_button(pair, "Fly it again", fly.emit, true)
+	_replay = _button(pair, "", replay.emit, true)
 	_button(pair, "All missions", menu.emit, true)
+
+
+## Fill in the Mission Objective page. earned holds this mission's medals at the chosen level, and
+## open is how many difficulty levels can be picked.
+func fill_brief(sim: Sim, level: int, open_levels: int, earned: Array) -> void:
+	var m := sim.mission
+	_brief_title.text = m.name
+	_brief_date.text = m.date
+	for c in _brief_list.get_children():
+		_brief_list.remove_child(c)
+		c.queue_free()
+	_text(_brief_list, m.intro)
+	var rule := m.friendly_fire()
+	if m.careful:
+		_warning(rule)
+
+	_section("Objectives")
+	for o in m.objectives:
+		_row(_brief_list, _bullet(), o)
+	# The medal text ends with the score so far in brackets, which means nothing before the flight
+	_medal(_brief_list, earned[1], "Medal: " + m.medal(sim)[1].get_slice(" (", 0))
+	_medal(_brief_list, earned[2], "Medal: Take 1 hit or none")
+
+	_section("How to fly this mission")
+	for g: Array in m.guide:
+		_row(_brief_list, _picture(g[0]), g[1])
+	if not m.careful:
+		_row(_brief_list, _picture("soldier"), "%s. %s" % rule)
+
+	for i in _levels.size():
+		_levels[i].disabled = i >= open_levels
+		_levels[i].set_pressed_no_signal(i == level)
+		_levels[i].accessibility_name = Sim.LEVELS[i].name + (", locked" if i >= open_levels else "")
+		_levels[i].queue_redraw()
+	_level_note.text = LEVEL_NOTES[level]
+	if open_levels < Sim.LEVELS.size():
+		_level_note.text += " Finish on %s to unlock %s." % [Sim.LEVELS[open_levels - 1].name, Sim.LEVELS[open_levels].name]
 
 
 ## Get the screens ready for one mission.
 func brief(m: Mission) -> void:
-	_brief_title.text = m.name
-	_brief_date.text = m.date
-	_brief_text.text = m.intro
 	_goal_caption.text = m.goal_label
 	_won_title.text = m.won_title
 	_won_text.text = m.won_text
 	_won_text.visible = m.won_text != ""
-	_action_on = m.supplies
-	_hint.offset_top = -132.0 if m.supplies else -184.0 if m.bombers else -28.0
+	_action_on = m.action != ""
+	_action_label.text = m.action
+	_action_label.add_theme_font_size_override("font_size", 21 if m.action.length() < 6 else 15)
+	_hint.offset_top = -132.0 if _action_on else -184.0 if m.bombers else -28.0
 	_hint.offset_bottom = _hint.offset_top
 
 
-## Show the medals earned so far on the mission list.
+## Turn the mission list to one chapter.
+func show_chapter(c: int) -> void:
+	_chapter = c
+	for i in _chapters.size():
+		_chapters[i].visible = i == c
+	_chapter_label.text = "Chapter %d\n%s" % [c + 1, _chapter_names[c]]
+	_back.disabled = c == 0
+	_forward.disabled = c == _chapters.size() - 1
+
+
+## Show the medals earned so far on the mission list, for the hardest level finished.
 func show_medals(earned: Array) -> void:
 	for i in _picks.size():
-		_picks[i].set_meta("medals", earned[i])
+		var top := 0
+		for level in Sim.LEVELS.size():
+			if earned[i][level][0]:
+				top = level
+		_picks[i].set_meta("medals", earned[i][top])
+		_picks[i].set_meta("level", Sim.LEVELS[top].name if earned[i][top][0] else "")
 		_picks[i].queue_redraw()
 
 
@@ -146,14 +228,17 @@ func open(screen: String) -> void:
 	_hint.visible = screen == "play"
 	_action.visible = screen == "play" and _action_on
 	press_action(false)
+	if screen == "brief":
+		_brief_scroll.scroll_vertical = 0
 	if screen in _panels and not DisplayServer.is_touchscreen_available():
-		_first_button(_panels[screen]).grab_focus()
+		(_fly if screen == "brief" else _first_button(_panels[screen])).grab_focus()
 
 
 func fit(side: float, top: float) -> void:
 	_frame.offset_left = side
 	_frame.offset_right = -side
 	_hud.offset_top = 10.0 + top
+	_brief_top.custom_minimum_size.y = top
 
 
 func update_hud(sim: Sim) -> void:
@@ -175,22 +260,27 @@ func hint(text: String) -> void:
 
 func fill_lost(sim: Sim, blame: String) -> void:
 	_lost_why.text = "Most of the damage came from %s." % blame
-	if sim.p.hp > 0:
-		_lost_why.text = "All three bombers were lost. Send your wingman after the planes and guns that attack them."
+	if sim.failed != "":
+		_lost_why.text = sim.failed
+	_lost_title.text = "Shot down" if sim.failed == "" else "Mission failed"
 	_lost_help.text = "Enemy bullets will be a little slower next time." if sim.tries <= 2 else "Enemy bullets will stay slower until you finish."
 	_again.text = "Fly again from the checkpoint" if sim.checkpoint > 0 else "Fly again"
 
 
-func fill_won(sim: Sim, best: int, record: bool, last: bool) -> void:
+## unlocked is the name of the difficulty this win opened up, or empty.
+func fill_won(sim: Sim, best: int, record: bool, last: bool, unlocked: String) -> void:
 	_next.visible = not last
 	_won_score.text = commas(sim.score)
 	_won_best.text = "Your best so far" if record else "Best " + commas(best)
 	for c in _medals.get_children():
 		c.queue_free()
-	_medal(true, "Mission complete")
+	_medal(_medals, true, "Mission complete on " + sim.level.name)
 	var second := sim.mission.medal(sim)
-	_medal(second[0], second[1])
-	_medal(sim.hits <= 1, "Take 1 hit or none (you took %d)" % sim.hits)
+	_medal(_medals, second[0], second[1])
+	_medal(_medals, sim.hits <= 1, "Take 1 hit or none (you took %d)" % sim.hits)
+	_unlocked.text = "%s is now unlocked for this mission." % unlocked
+	_unlocked.visible = unlocked != ""
+	_replay.text = "Try it on " + unlocked if unlocked != "" else "Fly it again"
 
 
 static func commas(n: int) -> String:
@@ -288,8 +378,7 @@ func _build_action() -> void:
 	_action.offset_top = -112
 	_action.offset_right = -16
 	_action.offset_bottom = -24
-	var l := Label.new()
-	l.text = "DROP"
+	var l := _action_label
 	l.theme_type_variation = "HudNumber"
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -308,6 +397,85 @@ func _draw_medals(b: Button) -> void:
 			b.draw_circle(c, 5.0, Color("4a90d9"), true, -1, true)
 		else:
 			b.draw_arc(c, 7.5, 0, TAU, 24, Color(1, 1, 1, 0.55), 1.5, true)
+	var level: String = b.get_meta("level", "")
+	b.draw_string(_medium, Vector2(b.size.x - 142.0, b.size.y / 2.0 + 5.0), level, HORIZONTAL_ALIGNMENT_RIGHT, 56, 14, Color.WHITE)
+
+
+## The Mission Objective page: the details scroll, and the difficulty and Fly button stay put below.
+func _build_brief() -> void:
+	var page := _panel("brief")
+	_panels["brief"].set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	page.add_theme_constant_override("separation", 10)
+	_brief_top = Control.new()
+	page.add_child(_brief_top)
+
+	_brief_scroll = ScrollContainer.new()
+	_brief_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_brief_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_brief_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	_brief_scroll.scroll_deadzone = 8
+	page.add_child(_brief_scroll)
+	var all := VBoxContainer.new()
+	all.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	all.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	all.add_theme_constant_override("separation", 4)
+	_brief_scroll.add_child(all)
+	var caption := _text(all, "Mission Objective")
+	caption.add_theme_font_override("font", _bold)
+	_brief_title = _heading(all, "", 30)
+	_brief_date = _text(all, "")
+	_brief_date.add_theme_font_override("font", _bold)
+	_brief_list = VBoxContainer.new()
+	_brief_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_brief_list.add_theme_constant_override("separation", 10)
+	all.add_child(_brief_list)
+
+	# A line and an arrow show that there is more to read below
+	var edge := Control.new()
+	edge.custom_minimum_size.y = 12
+	page.add_child(edge)
+	edge.draw.connect(func() -> void:
+		edge.draw_line(Vector2(0, 0), Vector2(edge.size.x, 0), Color(PALE, 0.35), 1.0)
+		var bar := _brief_scroll.get_v_scroll_bar()
+		if bar.value + bar.page < bar.max_value - 4.0:
+			var tip := Vector2(edge.size.x / 2.0, 11)
+			edge.draw_polyline([tip + Vector2(-9, -7), tip, tip + Vector2(9, -7)], Color.WHITE, 3.0, true))
+	var bar := _brief_scroll.get_v_scroll_bar()
+	bar.value_changed.connect(func(_v: float) -> void: edge.queue_redraw())
+	bar.changed.connect(edge.queue_redraw)
+
+	var levels := HBoxContainer.new()
+	levels.add_theme_constant_override("separation", 8)
+	page.add_child(levels)
+	var one := ButtonGroup.new()
+	for i in Sim.LEVELS.size():
+		var b := _button(levels, Sim.LEVELS[i].name, level_chosen.emit.bind(i), true)
+		b.theme_type_variation = "LevelButton"
+		b.toggle_mode = true
+		b.button_group = one
+		b.draw.connect(_draw_lock.bind(b))
+		_levels.append(b)
+	_level_note = _text(page, "")
+	_level_note.add_theme_font_size_override("font_size", 15)
+	_level_note.custom_minimum_size.y = 58   # room for the longest note, so the buttons don't jump
+	_level_note.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+
+	var pair := HBoxContainer.new()
+	pair.add_theme_constant_override("separation", 10)
+	page.add_child(pair)
+	var back := _button(pair, "All missions", menu.emit, true)
+	back.size_flags_stretch_ratio = 0.7
+	_fly = _button(pair, "Fly", fly.emit)
+
+
+## A small padlock on a difficulty that isn't open yet
+func _draw_lock(b: Button) -> void:
+	if not b.disabled:
+		return
+	var c := Vector2(14, b.size.y / 2.0 + 3.0)
+	var ink := Color(PALE, 0.75)
+	b.draw_arc(c + Vector2(0, -5), 4.0, PI, TAU, 12, ink, 2.0, true)
+	b.draw_rect(Rect2(c.x - 6, c.y - 4, 12, 9), ink)
 
 
 func _build_pause(sound_on: bool) -> void:
@@ -400,12 +568,22 @@ func _button(to: Container, text: String, action: Callable, quiet := false) -> B
 	return b
 
 
-func _medal(got: bool, text: String) -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
+func _arrow(to: Container, way: int) -> Button:
+	var b := _button(to, "", func() -> void: show_chapter(_chapter + way), true)
+	b.custom_minimum_size = Vector2(52, 52)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	b.accessibility_name = "Next chapter" if way > 0 else "Previous chapter"
+	b.draw.connect(func() -> void:
+		var tip := b.size / 2.0 + Vector2(way * 6.0, 0)
+		var ink := Color(NAVY, 0.35 if b.disabled else 1.0)
+		b.draw_line(tip, tip + Vector2(-way * 11.0, -10), ink, 4.0, true)
+		b.draw_line(tip, tip + Vector2(-way * 11.0, 10), ink, 4.0, true))
+	return b
+
+
+func _medal(to: Container, got: bool, text: String) -> void:
 	var disc := Control.new()
 	disc.custom_minimum_size = Vector2(22, 22)
-	disc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	disc.draw.connect(func() -> void:
 		var c := Vector2(11, 11)
 		if got:
@@ -413,13 +591,75 @@ func _medal(got: bool, text: String) -> void:
 			disc.draw_circle(c, 6.5, Color("4a90d9"), true, -1, true)
 		else:
 			disc.draw_arc(c, 10, 0, TAU, 32, Color("7f9fb3"), 2.0, true))
-	row.add_child(disc)
-	var l := _text(row, text)
-	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var l := _row(to, disc, text)
 	if got:
 		l.add_theme_font_override("font", _bold)
 		l.add_theme_color_override("font_color", Color.WHITE)
-	_medals.add_child(row)
+
+
+## A small picture with text beside it
+func _row(to: Container, picture: Control, text: String) -> Label:
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 10)
+	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	picture.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(picture)
+	var l := _text(row, text)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	to.add_child(row)
+	return l
+
+
+func _section(text: String) -> void:
+	var l := _text(_brief_list, text)
+	l.add_theme_font_override("font", _bold)
+	l.add_theme_font_size_override("font_size", 20)
+	l.add_theme_color_override("font_color", Color.WHITE)
+
+
+## A red box for a rule the player must not miss: [heading, text]
+func _warning(rule: Array[String]) -> void:
+	var box := PanelContainer.new()
+	box.theme_type_variation = "Warning"
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_brief_list.add_child(box)
+	var lines := VBoxContainer.new()
+	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lines.add_theme_constant_override("separation", 2)
+	box.add_child(lines)
+	for text in rule:
+		_text(lines, text).add_theme_color_override("font_color", Color.WHITE)
+	lines.get_child(0).add_theme_font_override("font", _bold)
+
+
+## A red target, to mark something you have to do
+func _bullet() -> Control:
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(22, 22)
+	c.draw.connect(func() -> void:
+		c.draw_arc(Vector2(11, 11), 9, 0, TAU, 32, Color.WHITE, 2.0, true)
+		c.draw_circle(Vector2(11, 11), 5, Color("ff6a5e"), true, -1, true))
+	return c
+
+
+## A sprite from art/sprites, or the red button for "button"
+func _picture(sprite: String) -> Control:
+	var size := Vector2(44, 44)
+	if sprite == "button":
+		var b := Control.new()
+		b.custom_minimum_size = size
+		b.draw.connect(func() -> void:
+			b.draw_circle(size / 2.0, 17, Color.WHITE, true, -1, true)
+			b.draw_circle(size / 2.0, 14.5, RED, true, -1, true))
+		return b
+	var t := TextureRect.new()
+	t.texture = load("res://art/sprites/%s.png" % sprite)
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t.custom_minimum_size = size
+	return t
 
 
 func _first_button(n: Node) -> Button:
@@ -460,6 +700,17 @@ func _make_theme() -> Theme:
 	_style_button(t, "QuietButton", Color.WHITE, NAVY, ring)
 	t.set_type_variation("PauseButton", "Button")
 	_style_button(t, "PauseButton", Color(NAVY, 0.85), Color.WHITE, ring)
+
+	# Difficulty buttons: outlined, and filled white for the one picked
+	t.set_type_variation("LevelButton", "Button")
+	t.set_font_size("font_size", "LevelButton", 16)
+	_style_button(t, "LevelButton", Color("1f4468"), Color.WHITE, ring)
+	for s: String in ["pressed", "hover_pressed"]:
+		t.set_stylebox(s, "LevelButton", _box(Color.WHITE, 8, 12, 10))
+		t.set_color("font_%s_color" % s, "LevelButton", NAVY)
+	t.set_color("font_disabled_color", "LevelButton", Color(PALE, 0.75))
+	t.set_type_variation("Warning", "PanelContainer")
+	t.set_stylebox("panel", "Warning", _box(Color("a3231d"), 8, 12, 10))
 
 	for v: String in ["HudCaption", "HudNumber"]:
 		t.set_type_variation(v, "Label")
@@ -505,5 +756,6 @@ func _style_button(t: Theme, type: String, col: Color, ink: Color, ring: StyleBo
 	t.set_stylebox("pressed", type, _box(col.darkened(0.12), 8, 12, 10))
 	t.set_stylebox("hover_pressed", type, _box(col.darkened(0.06), 8, 12, 10))
 	t.set_stylebox("focus", type, ring)
+	t.set_stylebox("disabled", type, _box(Color(col, 0.45), 8, 12, 10))
 	for c: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 		t.set_color(c, type, ink)

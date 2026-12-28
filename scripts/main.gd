@@ -7,7 +7,11 @@ const MISSIONS := [
 	"res://missions/02_balloon_line.gd",
 	"res://missions/03_lost_battalion.gd",
 	"res://missions/04_meuse_argonne.gd",
+	"res://missions/05_pearl_harbor.gd",
+	"res://missions/06_midway.gd",
+	"res://missions/07_guadalcanal.gd",
 ]
+const CHAPTERS := ["World War I, 1918", "World War II, 1941 to 1942"]
 const TICK := 1.0 / 60.0
 
 enum State { TITLE, BRIEF, PLAY, PAUSED, LOST, WON }
@@ -17,9 +21,11 @@ var sim: Sim
 var missions: Array[Mission] = []
 var current := 0
 var tune := Sim.DEFAULTS.duplicate()
-var best: Array[int] = []
-var medals: Array = []           ## for each mission: [finished, special goal, 1 hit or none]
+var level := 0                   ## the difficulty the player last picked, as a place in Sim.LEVELS
+var best: Array = []             ## for each mission, the best score at each difficulty
+var medals: Array = []           ## for each mission and difficulty: [finished, special goal, 1 hit or none]
 var sound_on := true
+var _just_opened := -1           ## the difficulty the last win unlocked, or -1
 var _finger := -1                ## the finger flying the plane
 var _action_finger := -1         ## the finger on the extra button
 var _taps := {}                  ## where and when each finger touched down
@@ -32,17 +38,18 @@ var _taps := {}                  ## where and when each finger touched down
 func _ready() -> void:
 	for file: String in MISSIONS:
 		missions.append(load(file).new())
-		best.append(0)
-		medals.append([false, false, false])
+		best.append(Sim.LEVELS.map(func(_l: Dictionary) -> int: return 0))
+		medals.append(Sim.LEVELS.map(func(_l: Dictionary) -> Array: return [false, false, false]))
 	_load()
 	view.art = Art.new()
-	screens.setup(missions, tune, sound_on)
+	screens.setup(missions, CHAPTERS, tune, sound_on)
 	screens.show_medals(medals)
 	screens.chosen.connect(_on_chosen)
 	screens.next.connect(func() -> void: _on_chosen(current + 1))
 	screens.menu.connect(func() -> void:
-		_choose(0)
 		_show(State.TITLE))
+	screens.replay.connect(_on_replay)
+	screens.level_chosen.connect(_on_level_chosen)
 	screens.fly.connect(_on_fly)
 	screens.again.connect(_on_again)
 	screens.pause.connect(pause)
@@ -68,7 +75,29 @@ func _choose(i: int) -> void:
 	view.art.load_ground(missions[i].ground)
 	view.sim = sim
 	screens.brief(missions[i])
+	_set_level(mini(level, open_levels(i) - 1))
+	screens.show_chapter(missions[i].chapter)
 	_fit()
+
+
+## How many difficulties can be picked for a mission. Finishing it on one opens the next.
+func open_levels(i: int) -> int:
+	var n := 1
+	while n < Sim.LEVELS.size() and medals[i][n - 1][0]:
+		n += 1
+	return n
+
+
+## Fly the chosen mission at this difficulty.
+func _set_level(l: int) -> void:
+	sim.level = Sim.LEVELS[l]
+	screens.fill_brief(sim, l, open_levels(current), medals[current][l])
+
+
+func _on_level_chosen(l: int) -> void:
+	level = l
+	_set_level(l)
+	_save()
 
 
 func _physics_process(_dt: float) -> void:
@@ -180,6 +209,8 @@ func _show(s: State) -> void:
 	_action_finger = -1
 	_taps.clear()
 	sim.action = false
+	if s == State.TITLE:
+		sim.reset()
 	view.title = s in [State.TITLE, State.BRIEF]
 	sound.loops(s in [State.PLAY, State.LOST, State.WON])
 	screens.open(State.keys()[s].to_lower())
@@ -210,6 +241,13 @@ func _on_chosen(i: int) -> void:
 	_show(State.BRIEF)
 
 
+## Back to the Mission Objective page after a win, set to the difficulty just unlocked if there is one.
+func _on_replay() -> void:
+	if _just_opened >= 0:
+		level = _just_opened
+	_on_chosen(current)
+
+
 func _on_fly() -> void:
 	sim.start_over()
 	_show(State.PLAY)
@@ -231,14 +269,18 @@ func _on_lost(blame: String) -> void:
 
 
 func _on_won() -> void:
-	var record := sim.score > best[current]
-	best[current] = maxi(best[current], sim.score)
+	var l := Sim.LEVELS.find(sim.level)
+	var record: bool = sim.score > best[current][l]
+	best[current][l] = maxi(best[current][l], sim.score)
+	var were_open := open_levels(current)
 	var earned := [true, sim.mission.medal(sim)[0], sim.hits <= 1]
 	for i in 3:
-		medals[current][i] = medals[current][i] or earned[i]
+		medals[current][l][i] = medals[current][l][i] or earned[i]
+	_just_opened = were_open if open_levels(current) > were_open else -1
 	_save()
 	screens.show_medals(medals)
-	screens.fill_won(sim, best[current], record, current == missions.size() - 1)
+	screens.fill_won(sim, best[current][l], record, current == missions.size() - 1,
+		Sim.LEVELS[_just_opened].name if _just_opened >= 0 else "")
 	_show(State.WON)
 
 
@@ -251,11 +293,12 @@ func _on_sound_toggled(on: bool) -> void:
 func _load() -> void:
 	var f := ConfigFile.new()
 	if f.load(SAVE) == OK:
-		best[0] = f.get_value("score", "best", 0)   # the first release saved mission 1 this way
+		best[0][0] = f.get_value("score", "best", 0)   # the first release saved mission 1 this way
 		for i in missions.size():
-			var key := _key(i)
-			best[i] = f.get_value(key, "best", best[i])
-			medals[i] = f.get_value(key, "medals", medals[i])
+			for l in Sim.LEVELS.size():
+				best[i][l] = f.get_value(_key(i, l), "best", best[i][l])
+				medals[i][l] = f.get_value(_key(i, l), "medals", medals[i][l])
+		level = clampi(f.get_value("settings", "level", 0), 0, Sim.LEVELS.size() - 1)
 		sound_on = f.get_value("settings", "sound", true)
 		for k: String in tune:
 			tune[k] = f.get_value("tune", k, tune[k])
@@ -265,14 +308,17 @@ func _load() -> void:
 func _save() -> void:
 	var f := ConfigFile.new()
 	for i in missions.size():
-		f.set_value(_key(i), "best", best[i])
-		f.set_value(_key(i), "medals", medals[i])
+		for l in Sim.LEVELS.size():
+			f.set_value(_key(i, l), "best", best[i][l])
+			f.set_value(_key(i, l), "medals", medals[i][l])
+	f.set_value("settings", "level", level)
 	f.set_value("settings", "sound", sound_on)
 	for k: String in tune:
 		f.set_value("tune", k, tune[k])
 	f.save(SAVE)
 
 
-## The name a mission is saved under, such as 01_st_mihiel. Don't rename mission files after a release.
-func _key(i: int) -> String:
-	return MISSIONS[i].get_file().get_basename()
+## The name a mission is saved under, such as 01_st_mihiel, or 01_st_mihiel_hard. Easy has no ending
+## because saves from before there were difficulties count as Easy. Don't rename mission files after a release.
+func _key(i: int, l: int) -> String:
+	return MISSIONS[i].get_file().get_basename() + ("" if l == 0 else "_" + Sim.LEVELS[l].name.to_lower())

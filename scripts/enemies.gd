@@ -11,10 +11,13 @@ const KIND := {
 	"balloon": {"hp": 30, "r": 28.0, "points": 800, "ground": true},
 	"nest": {"hp": 7, "r": 20.0, "points": 250, "ground": true, "gun": "nest_gun"},
 	"flak": {"hp": 15, "r": 25.0, "points": 500, "ground": true, "gun": "flak_gun"},
+	"val": {"hp": 6, "r": 19.0, "points": 200},
+	"destroyer": {"hp": 34, "r": 26.0, "points": 800, "ground": true},
 }
 
 ## How each danger is named on the "Shot down" screen
 const BLAME := {
 	"scout": "enemy scouts", "twoseater": "two-seater gunners", "ace": "the ace",
-	"nest": "gun nests", "flak": "artillery", "ram": "collisions", "balloon": "the guns around the balloons",
+	"nest": "gun nests", "flak": "artillery", "ram": "collisions", "val": "dive bombers", "bomb": "falling bombs",
+	"destroyer": "destroyers", "carrier": "the carrier's guns", "balloon": "the guns around the balloons",
 }

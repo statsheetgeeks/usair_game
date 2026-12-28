@@ -8,7 +8,17 @@ extends Mission
 func _init() -> void:
 	name = "The Lost Battalion"
 	date = "October 6, 1918"
-	intro = "Hundreds of Americans are cut off in the Argonne Forest without food or ammunition. Find them under the trees and drop supplies in a heavy two-seat DH-4. Your observer covers the sides and rear."
+	intro = "Hundreds of Americans are cut off in the Argonne Forest without food or ammunition. Find them under the trees and drop supplies in a heavy two-seat DH-4."
+	objectives = [
+		"Find the cut-off soldiers under the trees",
+		"Drop supplies to at least 3 of the 5 groups",
+	]
+	guide = [
+		["soldier", "Mirror flashes among the trees show where the men are."],
+		["button", "Hold DROP to fly low. Let go when the circle is over the men."],
+		["nest", "Ground guns fire faster while you fly low, so don't stay down."],
+		["dh4", "Your observer shoots at planes beside and behind you."],
+	]
 	won_title = "They can hold on"
 	won_text = "Relief reached the battalion on the evening of October 7. The next day about 190 men walked out, and 260 more were carried to safety."
 	goal = "supplies"
@@ -18,6 +28,7 @@ func _init() -> void:
 	handling = 0.8
 	rear_gunner = true
 	supplies = true
+	action = "DROP"
 	supplies_needed = 3
 	ground = "res://art/ground/argonne"
 	ground_loop = Vector2i(3, 10)

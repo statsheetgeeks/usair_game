@@ -7,7 +7,15 @@ extends Mission
 func _init() -> void:
 	name = "Balloon line"
 	date = "Late September 1918"
-	intro = "Enemy balloons are guiding artillery onto our troops. Burn all three at dusk. Your fire bullets only work up close, and the ground guns get worse the longer you stay."
+	intro = "Enemy balloons are guiding artillery onto our troops. Burn all three before dark."
+	objectives = [
+		"Burn all three guarded balloons",
+	]
+	guide = [
+		["balloon", "Get inside the ring to burn a balloon. From farther away your bullets do nothing."],
+		["flak", "The longer you stay close, the faster its guns fire. Back off when the ring turns red and let them cool down."],
+		["player", "If a balloon slips past, you circle around for another pass."],
+	]
 	won_title = "The sky is blind"
 	won_text = "With the balloons gone, the enemy guns can no longer see our troops."
 	goal = "balloons"

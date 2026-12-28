@@ -11,6 +11,16 @@ func _init() -> void:
 	name = "St. Mihiel"
 	date = "September 12, 1918"
 	intro = "Fly a scout biplane in support of the infantry, clear the gun nests and get the squads moving."
+	objectives = [
+		"Destroy gun nests to free the squads pinned down beside them",
+		"Shoot down the enemy ace at the end",
+	]
+	guide = [
+		["player", "Drag anywhere to fly. Your guns fire on their own."],
+		["flak", "Artillery marks its target with a red circle. Get out before it bursts."],
+		["crate", "Crates widen your fire. A blue cross repairs one hit."],
+		["ace", "The ace changes its attack as it takes damage. Dodge first, then shoot."],
+	]
 	won_title = "The line is moving"
 	ground = "res://art/ground/st_mihiel"
 	ground_loop = Vector2i(15, 17)

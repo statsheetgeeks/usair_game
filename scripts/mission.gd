@@ -2,12 +2,15 @@ class_name Mission extends RefCounted
 ## What every mission file in /missions fills in. See missions/01_st_mihiel.gd.
 
 var name := ""
+var chapter := 0                       ## which chapter it is listed under, counting from 0
 var date := ""
 var plane := "player"                  ## picture of the player's plane
 var handling := 1.0                    ## below 1 is heavier than the SPAD
-var goal := "squads"                   ## what the middle counter shows: squads, balloons, supplies or bombers
+var goal := "squads"                   ## what the middle counter shows: squads, balloons, supplies, bombers, ships or runs
 var goal_label := "Squads freed"
 var intro := ""
+var objectives: Array[String] = []     ## what the player must do, listed on the Mission Objective page
+var guide: Array[Array] = []           ## how to fly it: [picture, text]. The picture is a sprite, or "button" for the red button
 var won_title := ""
 var ground := ""                       ## folder with the painted ground
 var ground_loop := Vector2i(0, 0)      ## first and last ground pictures that repeat if the mission runs long
@@ -18,6 +21,15 @@ var light := Color.WHITE               ## tint for the ground and planes, for du
 var bullet_speed := 1.0                ## how fast enemy bullets fly compared with mission 1
 var pace := 1.0                        ## how often enemies shoot compared with mission 1
 var rear_gunner := false               ## a second crewman who shoots at planes behind you
+var skins := {}                        ## pictures for this era's enemies, such as {"scout": "zero"}
+var altitude := 1.0                    ## how far the plane's shadow falls; small when skimming the sea
+var light_end := Color.WHITE           ## the tint at the end, when daybreak is true
+var daybreak := false                  ## the light changes from light to light_end during the mission
+var action := ""                       ## label on the extra button; empty for no button
+var ammo := 0                          ## volleys per load, or 0 for no limit. Guns then fire only at a target ahead
+var torpedoes := false                 ## the extra button lines up and drops a torpedo
+var hold_fire := false                 ## guns fire only while the extra button is held
+var careful := false                   ## friendly troops are in the line of fire
 var supplies := false                  ## the extra button flies low and drops a parcel
 var supplies_needed := 0
 var wingman := false                   ## tap an enemy to send your wingman after it
@@ -30,6 +42,13 @@ var waves: Array[Dictionary] = []
 ## How many waves of one kind the mission has
 func count(type: String) -> int:
 	return waves.filter(func(w: Dictionary) -> bool: return w.type == type and w.get("squad", true) and (type != "balloon" or w.get("guarded", false))).size()
+
+
+## Whether your own bullets can hurt your side, as told on the Mission Objective page: [heading, text]
+func friendly_fire() -> Array[String]:
+	if careful:
+		return ["New rule: friendly fire is on", "Unlike earlier missions, your bullets can hit your own troops here. Three bursts into the Marines and the mission fails."]
+	return ["Friendly fire is off", "Your bullets can't hurt your own side here."]
 
 
 ## The second medal is different in each mission: [earned, description]. The other two are always
