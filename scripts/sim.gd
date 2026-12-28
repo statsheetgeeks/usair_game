@@ -19,6 +19,16 @@ const FRIENDLY_LIMIT := 3       ## bursts into your own side that end the missio
 const TORPEDO_SPEED := 150.0
 const DROP_REACH := 46.0       ## how near a group a parcel must land to count
 
+## The difficulty levels. Easy is the game as it was first balanced.
+##   pace   how often enemies shoot      tough     how many hits enemies take
+##   drops  chance that a beaten enemy leaves a crate or repair
+##   repair passing a checkpoint repairs the plane
+const LEVELS: Array[Dictionary] = [
+	{"name": "Easy", "pace": 1.0, "tough": 1.0, "drops": 1.0, "repair": true},
+	{"name": "Medium", "pace": 1.15, "tough": 1.15, "drops": 0.5, "repair": false},
+	{"name": "Hard", "pace": 1.3, "tough": 1.3, "drops": 0.25, "repair": false},
+]
+
 ## Feel settings. The sliders on the pause screen change these while you play.
 const DEFAULTS := {"handling": 1.25, "fire": 9.0, "shots": 1.0, "tough": 1.0}
 
@@ -181,6 +191,7 @@ class Fx:
 
 var mission: Mission
 var tune := DEFAULTS.duplicate()
+var level := LEVELS[0]  ## the difficulty being flown
 var height := 640.0
 var calm := false       ## true when the phone asks for less motion: no shaking or freezing
 var steer := Vector2.ZERO
@@ -228,6 +239,7 @@ var gate := {}          ## the wave that must be dealt with before the mission g
 var gate_target: RefCounted
 var gate_wait := 0.0
 var queue: Array[Dictionary] = []
+var owed := {}          ## fractions of a hit point still to be handed out, by type of enemy
 var next_wave := 0
 var next_hint := 0
 var shake := 0.0
@@ -288,6 +300,7 @@ func reset(cp := 0, keep := {}) -> void:
 	action = false
 	gate = {}
 	gate_target = null
+	owed = {}
 	wingman = null
 	if mission.wingman:
 		wingman = Wingman.new()
@@ -451,9 +464,10 @@ func _checkpoints() -> void:
 	for i in mission.checkpoints.size():
 		if i > checkpoint and time >= mission.checkpoints[i] and dead_for == 0.0:
 			checkpoint = i
-			p.hp = HEALTH
+			if level.repair:
+				p.hp = HEALTH
 			_save()
-			_say(W / 2, height * 0.3, "Checkpoint, plane repaired", 0.0, 1.6, true)
+			_say(W / 2, height * 0.3, "Checkpoint, plane repaired" if level.repair else "Checkpoint", 0.0, 1.6, true)
 
 
 func _fly(dt: float) -> void:
@@ -746,7 +760,7 @@ func _step_carrier(dt: float) -> void:
 		return
 	c.y += (height * 0.17 - c.y) * minf(1.0, dt * 0.9)
 	c.x = c.x0 + sin(c.age * 0.42) * 74.0
-	c.cool -= dt * mission.pace
+	c.cool -= dt * mission.pace * level.pace
 	if c.cool <= 0.0 and dead_for == 0.0:
 		c.cool = 1.25
 		var gun := Foe.new()   # the guns fire from different places along the deck
@@ -940,9 +954,7 @@ func _make(w: Dictionary, i: int) -> void:
 	f.type = w.type
 	f.move = w.get("move", "")
 	f.i = i
-	f.max_hp = ceili(kind.hp * tune.tough)
-	if w.has("strength"):
-		f.max_hp = ceili(w.strength * tune.tough)
+	f.max_hp = _toughen(f.type, ceili(w.get("strength", kind.hp) * tune.tough))
 	f.hp = w.get("hp", f.max_hp)
 	f.at_bombers = w.get("at_bombers", false)
 	f.guarded = w.get("guarded", false)
@@ -983,11 +995,21 @@ func _make(w: Dictionary, i: int) -> void:
 	foes.append(f)
 
 
+## Hit points for this difficulty. A scout takes only 3 hits, so 15% more can't be a whole number. The
+## part left over is saved for the next enemy of its type: most scouts take 3 hits and every second or
+## third takes 4, which adds up to 15%.
+func _toughen(type: String, hp: int) -> int:
+	var exact: float = hp * level.tough + owed.get(type, 0.0)
+	var whole := floori(exact + 0.0001)
+	owed[type] = exact - whole
+	return whole
+
+
 func _move(f: Foe, dt: float) -> void:
 	var ox := f.x
 	var oy := f.y
 	f.age += dt
-	f.cool -= dt * mission.pace * (1.0 + 0.6 * p.low if f.ground else 1.0)
+	f.cool -= dt * mission.pace * level.pace * (1.0 + 0.6 * p.low if f.ground else 1.0)
 	f.flash = maxf(0.0, f.flash - dt)
 	if f.guarded:
 		f.y += ground_speed * dt
@@ -1231,7 +1253,7 @@ func _kill(f: Foe) -> void:
 		freed += 1
 		sound.emit("good")
 		_say(f.squad.x, f.squad.y - 16.0, "Squad freed", -16, 1.3, true)
-	if f.type in ["twoseater", "balloon", "destroyer"]:
+	if f.type in ["twoseater", "balloon", "destroyer"] and (level.drops >= 1.0 or randf() < level.drops):
 		var d := Drop.new()
 		d.x = f.x
 		d.y = f.y

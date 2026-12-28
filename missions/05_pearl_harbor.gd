@@ -9,7 +9,16 @@ func _init() -> void:
 	name = "Pearl Harbor"
 	date = "December 7, 1941"
 	chapter = 1
-	intro = "The harbor is under attack. You're one of the few pilots to get off the ground, from a small grass strip. Keep dive bombers off the ships, and land to rearm when your guns run low."
+	intro = "The harbor is under attack. You're one of the few pilots to get off the ground, from a small grass strip."
+	objectives = [
+		"Stop the dive bombers before they reach the ships",
+		"Stay in the fight until the raid is over",
+	]
+	guide = [
+		["p40", "Your guns fire only when an enemy is straight ahead, and your ammunition runs out."],
+		["button", "Fly over a grass strip and hold LAND to rearm. Landing also repairs one hit."],
+		["val", "Dive bombers go for the ships. Shoot them down before the other planes."],
+	]
 	won_title = "You got up there"
 	won_text = "George Welch and Kenneth Taylor took off from a grass strip that morning in two P-40s, and landed to rearm so they could keep fighting."
 	goal = "ships"

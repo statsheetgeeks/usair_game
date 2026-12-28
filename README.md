@@ -21,7 +21,18 @@ Chapters 1 and 2 are playable from start to finish.
 | 2. Midway | Hold **TORPEDO** and keep still until the lines meet, then let go |
 | 3. Guadalcanal | Hold **FIRE** to shoot, and never with Marines in the way |
 
-Every mission is open from the start while the game is being tested.
+Every mission is open from the start while the game is being tested. A Mission Objective page comes before each one, with the story, what to do, how to fly it, and whether your bullets can hurt your own side.
+
+**Difficulty** is picked on that page. Finishing a mission on one level unlocks the next level for that mission.
+
+| | Easy | Medium | Hard |
+| --- | --- | --- | --- |
+| Enemy rate of fire | normal | +15% | +30% |
+| Enemy hit points | normal | +15% | +30% |
+| Crates and repairs dropped | always | 50% | 25% |
+| Checkpoints repair the plane | yes | no | no |
+
+After being shot down, you restart at the last checkpoint with full health on every level.
 
 ## Open the game on your computer
 
@@ -58,6 +69,8 @@ If Godot says **Could not install to device**, an older copy of US Air made on a
 | To change | Open |
 | --- | --- |
 | What appears in a mission, when and where, and how hard it is | the files in `missions` |
+| A mission's story, objectives and how-to-play advice | `intro`, `objectives` and `guide` in its file in `missions` |
+| How much harder Medium and Hard are | `LEVELS` in `scripts/sim.gd` |
 | The list of missions | `MISSIONS` in `scripts/main.gd` |
 | How strong each enemy is and what it scores | `scripts/enemies.gd` |
 | Plane handling, rate of fire, the 3-hit limit | the top of `scripts/sim.gd` |
@@ -79,7 +92,7 @@ To switch, change `"generic"` to `"historic"` in `scripts/art.gd`. To make a new
 - `scripts/main.gd` connects them and handles touch, pausing and saving.
 - `tools/art-source` has the code that draws every picture and sound. It is only needed to redraw them.
 
-To check that every mission can still be finished and the 3-hit rule holds (add `-- 05` to check only mission file 05):
+To check that every mission can still be finished on every difficulty and the 3-hit rule holds (add `-- 05` to check only mission file 05):
 
 ```
 godot --headless --path . --script res://tests/check_mission.gd

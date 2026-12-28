@@ -12,15 +12,26 @@ func _initialize() -> void:
 	for file in DirAccess.get_files_at("res://missions"):
 		if file.ends_with(".gd") and (only.is_empty() or file.begins_with(only[0])):
 			_check_mission("res://missions/" + file)
+	_check_levels()
 	_check_markings()
 	print("All checks passed" if _failed == 0 else "%d checks failed" % _failed)
 	quit(mini(_failed, 1))
 
 
 func _check_mission(path: String) -> void:
-	print(path)
+	for level in Sim.LEVELS:
+		_fly(path, level)
+
+
+func _fly(path: String, level: Dictionary) -> void:
+	print("%s, %s" % [path, level.name])
 	var ended := [""]
 	var sim := Sim.new(load(path).new())
+	sim.level = level
+	var m := sim.mission
+	_expect(m.intro != "" and not m.objectives.is_empty() and not m.guide.is_empty(), "the Mission Objective page is filled in")
+	for g: Array in m.guide:
+		_expect(g.size() == 2 and (g[0] == "button" or ResourceLoader.exists("res://art/sprites/%s.png" % g[0])), "the guide's %s picture exists" % g[0])
 	sim.lost.connect(func(_blame: String) -> void: ended[0] = "lost")
 	sim.won.connect(func() -> void: ended[0] = "won")
 
@@ -63,6 +74,49 @@ func _check_mission(path: String) -> void:
 			sim.drops.append(d)
 	sim.step(TICK)
 	_expect(sim.p.hp == Sim.HEALTH and sim.p.gun == Sim.MAX_GUN, "health and guns stay within their limits")
+
+
+## Each difficulty changes what the Mission Objective page says it changes, by that much.
+func _check_levels() -> void:
+	for level in Sim.LEVELS:
+		print("difficulty: ", level.name)
+		var sim := Sim.new(load("res://missions/01_st_mihiel.gd").new())
+		sim.level = level
+		for type: String in ["scout", "nest", "twoseater"]:
+			var total := 0
+			for i in 200:
+				total += sim._toughen(type, Enemies.KIND[type].hp)
+			var gain: float = total / (200.0 * Enemies.KIND[type].hp)
+			_expect(absf(gain - level.tough) < 0.005, "%s hit points average %.2f times Easy" % [type, gain])
+
+		var left := 0
+		for i in 2000:
+			var f := Sim.Foe.new()
+			f.type = "twoseater"
+			sim.drops.clear()
+			sim.fx.clear()
+			sim._kill(f)
+			left += sim.drops.size()
+		_expect(absf(left / 2000.0 - level.drops) < 0.05, "%d%% of drops appear" % roundi(left / 20.0))
+
+		sim.start_over()
+		sim.p.hp = 1
+		sim.time = sim.mission.checkpoints[1]
+		sim._checkpoints()
+		_expect(sim.checkpoint == 1 and sim.p.hp == (Sim.HEALTH if level.repair else 1), "checkpoint leaves %d health" % sim.p.hp)
+
+		# A nest's guns, timed over a minute
+		var f := Sim.Foe.new()
+		f.type = "nest"
+		f.ground = true
+		var fired := 0
+		for i in 3600:
+			f.y = 100.0
+			var before := sim.fire.size()
+			sim._move(f, TICK)
+			fired += sim.fire.size() - before
+		var usual: float = 60.0 / 1.9 * level.pace
+		_expect(absf(fired - usual) < 2.5, "a gun nest fires %d times a minute" % fired)
 
 
 func _pilot(sim: Sim, ticks: int) -> void:

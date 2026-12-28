@@ -9,7 +9,16 @@ func _init() -> void:
 	name = "Guadalcanal"
 	date = "September 14, 1942"
 	chapter = 1
-	intro = "The Marines have held the ridge all night. At first light, knock out the guns right in front of them. Your guns fire only while you hold FIRE, so never fire with Marines in the way."
+	intro = "The Marines have held the ridge all night. At first light, knock out the guns right in front of them."
+	objectives = [
+		"Knock out the guns in front of the Marines' line",
+		"Hold on until the end of the attack",
+	]
+	guide = [
+		["button", "Your guns fire only while you hold FIRE. Let go to stop."],
+		["soldier", "Look for the Marines' helmets close to the guns. Never fire with them straight ahead."],
+		["nest", "If Marines are in front of a gun, move sideways until your line to the gun is clear."],
+	]
 	won_title = "The ridge holds"
 	won_text = "Three P-400s made the real attack at dawn, at treetop height. The Marines kept the ridge, and with it the airfield."
 	goal_label = "Relieved"
@@ -31,7 +40,7 @@ func _init() -> void:
 	checkpoints = [0.0, 40.0, 80.0]
 	hints = [
 		{"t": 0.4, "text": "Hold FIRE to shoot. Let go to stop.", "keys": "Hold Space to shoot. Let go to stop."},
-		{"t": 5.0, "text": "Marines are beside that gun. Line up on the gun, not on them."},
+		{"t": 5.0, "text": "Your bullets can hit the Marines here. Line up on the gun, not on them."},
 		{"t": 19.0, "text": "Marines in front of the gun. Come at it from the side."},
 	]
 	waves = [

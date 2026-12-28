@@ -9,6 +9,15 @@ func _init() -> void:
 	date = "June 4, 1942"
 	chapter = 1
 	intro = "Four Army B-26s are sent against the enemy carriers with torpedoes, a job they were never built for. Skim the sea, hold your line and make the carriers turn away."
+	objectives = [
+		"Make all three enemy carriers turn away with torpedo runs",
+	]
+	guide = [
+		["button", "Hold TORPEDO and stop moving sideways until the two lines meet. Then let go to drop."],
+		["carrier", "The carrier keeps moving, so aim a little ahead of her."],
+		["torpedo", "Missed? Line up again. A carrier stays until a torpedo run turns her away."],
+		["b26", "You can still move up and down during a run. Your gunners cover the sides and rear."],
+	]
 	won_title = "You held your line"
 	won_text = "Two of the four B-26s made it back to Midway, both too badly damaged to fly again. Navy dive bombers struck the carriers later that morning."
 	goal = "runs"

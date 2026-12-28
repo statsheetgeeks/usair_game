@@ -7,7 +7,16 @@ extends Mission
 func _init() -> void:
 	name = "Meuse-Argonne"
 	date = "Early November 1918"
-	intro = "Three Allied day bombers are heading for the last railway line. Clear their path. You can't be everywhere, so tap an enemy to send your wingman after it."
+	intro = "Three Allied day bombers are heading for the last railway line. Clear their path with the help of your wingman."
+	objectives = [
+		"Bring at least one of the three bombers home",
+		"Shoot down the two aces at the end",
+	]
+	guide = [
+		["wingman", "Tap an enemy to send your wingman after it."],
+		["scout", "Some planes and guns go for the bombers instead of you. Deal with those first."],
+		["ace", "Two aces come together. Send your wingman after one and take the other."],
+	]
 	won_title = "The guns fall silent"
 	won_text = "The fighting stopped at 11 a.m. on November 11, 1918. The first chapter is over, and everyone still flying gets to go home."
 	goal = "bombers"

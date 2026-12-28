@@ -9,6 +9,8 @@ var handling := 1.0                    ## below 1 is heavier than the SPAD
 var goal := "squads"                   ## what the middle counter shows: squads, balloons, supplies, bombers, ships or runs
 var goal_label := "Squads freed"
 var intro := ""
+var objectives: Array[String] = []     ## what the player must do, listed on the Mission Objective page
+var guide: Array[Array] = []           ## how to fly it: [picture, text]. The picture is a sprite, or "button" for the red button
 var won_title := ""
 var ground := ""                       ## folder with the painted ground
 var ground_loop := Vector2i(0, 0)      ## first and last ground pictures that repeat if the mission runs long
@@ -40,6 +42,13 @@ var waves: Array[Dictionary] = []
 ## How many waves of one kind the mission has
 func count(type: String) -> int:
 	return waves.filter(func(w: Dictionary) -> bool: return w.type == type and w.get("squad", true) and (type != "balloon" or w.get("guarded", false))).size()
+
+
+## Whether your own bullets can hurt your side, as told on the Mission Objective page: [heading, text]
+func friendly_fire() -> Array[String]:
+	if careful:
+		return ["New rule: friendly fire is on", "Unlike earlier missions, your bullets can hit your own troops here. Three bursts into the Marines and the mission fails."]
+	return ["Friendly fire is off", "Your bullets can't hurt your own side here."]
 
 
 ## The second medal is different in each mission: [earned, description]. The other two are always
