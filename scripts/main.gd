@@ -32,12 +32,16 @@ const MISSIONS := [
 	"res://missions/27_ground_war.gd",
 	"res://missions/28_deliberate_force.gd",
 	"res://missions/29_allied_force.gd",
+	"res://missions/30_afghanistan.gd",
+	"res://missions/31_syria.gd",
+	"res://missions/32_quiet_way_home.gd",
 ]
 const CLOSING_AFTER := "res://missions/11_leyte.gd"
 const CHAPTERS := ["Chapter 1\nWorld War I, 1918", "Chapter 2\nWorld War II, 1941 to 1942", "Chapter 3\nWorld War II, 1943 to 1945",
 	"Bonus\nBerlin, 1948 to 1949", "Chapter 4\nKorea, 1950 to 1953", "Chapter 5\nThe Cold War, 1960 to 1964",
 	"Chapter 6\nVietnam, 1966 to 1972",
-	"Chapter 7\nPanama, the Gulf and the Balkans, 1989 to 1999"]
+	"Chapter 7\nPanama, the Gulf and the Balkans, 1989 to 1999",
+	"Chapter 8\n2001 to the present"]
 const TICK := 1.0 / 60.0
 
 enum State { TITLE, BRIEF, PLAY, PAUSED, LOST, WON, CLOSING }
@@ -136,6 +140,9 @@ func _physics_process(_dt: float) -> void:
 			_aim_nearest()
 		sim.step(TICK)
 		screens.update_hud(sim)
+		if sim.mission.grid:
+			var goal := sim.called()
+			screens.name_action("RELEASE" if goal and goal.known >= 1.0 else "CONFIRM")
 	elif state == State.TITLE or state == State.BRIEF:
 		# The plane idles over the fields behind the title
 		var t := Time.get_ticks_msec() / 1500.0

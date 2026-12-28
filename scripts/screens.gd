@@ -209,13 +209,18 @@ func brief(m: Mission) -> void:
 	_action_label.add_theme_font_size_override("font_size", 21 if m.action.length() < 6 else 15)
 	_hint.offset_top = -132.0 if _action_on else -84.0 if m.radar else -184.0 if m.bombers else -28.0
 	_hint.offset_bottom = _hint.offset_top
-	var high := m.chaff or m.identify or m.missiles == "maverick"   # clear of the planes or tanks behind you
+	var high := m.chaff or m.identify or m.missiles == "maverick" or m.bomber_pic in ["f16", "cv22"]   # clear of the planes or tanks behind you
 	_hint.anchor_top = 0.0 if high else 1.0
 	_hint.anchor_bottom = _hint.anchor_top
 	_hint.grow_vertical = Control.GROW_DIRECTION_END if high else Control.GROW_DIRECTION_BEGIN
 	if high:
 		_hint.offset_top = 120.0
 		_hint.offset_bottom = 120.0
+
+
+## Change what the red button says during a mission.
+func name_action(text: String) -> void:
+	_action_label.text = text
 
 
 ## Turn the mission list to one chapter.

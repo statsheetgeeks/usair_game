@@ -2,7 +2,7 @@
 
 A vertical scrolling plane shooter for phones, made with [Godot](https://godotengine.org) 4.8. Android comes first and iPhone later.
 
-Chapters 1 to 7 and one bonus mission are playable from start to finish.
+Chapters 1 to 8 and one bonus mission are playable from start to finish.
 
 **Chapter 1: World War I, 1918**
 
@@ -74,6 +74,14 @@ The chapter ends with a page about Hiroshima and Nagasaki. There is nothing to p
 | 5. Ground Offensive | Your tanks keep moving. Go first for the enemy that fires soonest, and press **MAVERICK** for a second one |
 | 6. Deliberate Force | Bomb command posts without damaging the homes beside them |
 | 7. Allied Force | Hold steady behind a tanker to refuel, then hit several targets in one pass |
+
+**Chapter 8: 2001 to the present**
+
+| Mission | What's new |
+| --- | --- |
+| 1. Called In | A ground team names a square on the map. Press **CONFIRM** over it, and **RELEASE** only once they agree |
+| 2. Shared Eyes | Keep threats inside your circle to mark them for the strike planes behind you |
+| 3. The Quiet Way Home | Invented. Press **DRONE** to send a drone that draws radar away and strikes |
 
 Every mission is open from the start while the game is being tested. A Mission Objective page comes before each one, with the story, what to do, how to fly it, and whether your bullets can hurt your own side.
 

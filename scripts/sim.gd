@@ -30,6 +30,11 @@ const FRIENDS_LOST := 2        ## friendly planes shot down that end the mission
 const LOOK_TIME := 1.2         ## seconds with a plane ahead before you know whose it is
 const TANKER_BACK := 128.0     ## how far behind the tanker's middle you fly to take on fuel
 const REFUEL_TIME := 3.2       ## seconds in place behind a tanker to fill up
+const CELL := 90.0             ## the size of one square of the map grid
+const FIX_TIME := 3.0          ## seconds after a call before the team corrects it
+const MARK_REACH := 48.0       ## how near the middle of the circle a threat must be to be marked
+const MARK_TIME := 0.8         ## seconds it must stay there
+const DRONE_WAIT := 2.0        ## seconds a drone needs after a strike
 const RUNWAY_REACH := 24.0     ## how near the middle of a runway the plane must be to land
 const LAND_TIME := 1.4         ## seconds lined up over a runway before the plane is down
 const LOST_LIMIT := 3          ## parts of the line that can break between two checkpoints
@@ -82,7 +87,7 @@ const LEVELS: Array[Dictionary] = [
 ## up over a mission. Targets with a fixed count, such as tanks and missile sites, aren't here.
 ## Two-seaters, and planes that go straight for the bombers or the helicopter, count too. But they are so
 ## dangerous that their share joins the next ordinary wave instead.
-const MORE := [["scout", "val", "diver", "twoseater", "transport"], ["mig"], ["nest", "flak"], ["destroyer"], ["burst", "sam"], ["radar"], ["storm"], ["t72", "spg"]]
+const MORE := [["scout", "val", "diver", "twoseater", "transport"], ["mig"], ["nest", "flak"], ["destroyer"], ["burst", "sam"], ["radar"], ["storm"], ["t72", "spg"], ["technical"]]
 
 ## Feel settings. The sliders on the pause screen change these while you play.
 const DEFAULTS := {"handling": 1.25, "fire": 9.0, "shots": 1.0, "tough": 1.0}
@@ -152,6 +157,8 @@ class Foe:
 	var friend := false    ## it is on your side
 	var known := 0.0       ## how sure you are whose plane it is, 0 to 1
 	var seek := false      ## it fires guided missiles
+	var called := false    ## the ground team has asked for a strike on it
+	var fix := false       ## the team is about to correct that call
 	var gone := false
 
 class Shot:
@@ -182,6 +189,15 @@ class Helo:
 	var side := 0.0
 	var gone := false
 	var down: Pocket    ## where it has landed
+
+## A drone that flies beside you until you send it at something
+class Drone:
+	var x := W / 2
+	var y := 0.0
+	var side := 1.0
+	var ang := 0.0
+	var wait := 0.0
+	var mark: Foe
 
 class Shell:
 	var x := 0.0
@@ -363,6 +379,7 @@ var overheats := 0
 var sites := 0          ## missile batteries destroyed
 var guns_out := 0       ## guns and strongpoints a gunship has destroyed
 var stopped := 0        ## missile launchers destroyed in time
+var fleet: Array[Drone] = []
 var tanker: Extra       ## the tanker that is waiting for you
 var landings := 0       ## landing zones with helicopters down
 var seekers: Array[Seeker] = []
@@ -461,6 +478,13 @@ func reset(cp := 0, keep := {}) -> void:
 	landings = keep.get("landings", 0)
 	guns_out = keep.get("guns_out", 0)
 	stopped = keep.get("stopped", 0)
+	fleet.clear()
+	for i in mission.drones:
+		var d := Drone.new()
+		d.side = i * 2.0 - 1.0
+		d.x = W / 2 + d.side * 46.0
+		d.y = height * mission.start_y + 20.0
+		fleet.append(d)
 	tanker = null
 	danger = 0.0
 	hover = 0.0
@@ -538,8 +562,12 @@ func press(down: bool) -> void:
 	if dead_for > 0.0 or won_for > 0.0:
 		action = false
 		return
-	if mission.bombs and down and not action:
+	if mission.grid and down and not action:
+		_call_back()
+	elif mission.bombs and down and not action:
 		_drop_bomb()
+	if mission.drones and down and not action:
+		_send_drone()
 	if mission.cargo and down and not action:
 		_drop_cargo()
 	if mission.brakes and down and not action:
@@ -602,6 +630,8 @@ func progress() -> Array[int]:
 			return [bombers.filter(func(b: Bomber) -> bool: return not b.gone).size(), mission.formation.size()]
 		"targets":
 			return [targets, mission.count("bunker") + mission.count("bridge") + mission.count("command")]
+		"calls":
+			return [targets, mission.waves.filter(func(w: Dictionary) -> bool: return w.get("call", false)).size()]
 		"loads":
 			return [loads, mission.count("runway")]
 		"line":
@@ -683,6 +713,11 @@ func step(dt: float) -> void:
 	_step_carrier(dt)
 	_step_extras(dt)
 	_step_bombs(dt)
+	if mission.grid:
+		_step_call(dt)
+	if mission.share:
+		_step_marks(dt)
+	_step_drones(dt)
 	_step_seekers(dt)
 	_step_helos(dt)
 	_step_foes(dt)
@@ -1803,11 +1838,11 @@ func _make(w: Dictionary, i: int) -> void:
 		return
 	if w.type == "clear":
 		return
-	if w.type in ["tanker", "jump", "homes"]:
+	if w.type in ["tanker", "jump", "homes", "riders"]:
 		var e := Extra.new()
 		e.kind = w.type
 		e.x = w.get("x", 180.0)
-		e.y = {"tanker": -110.0, "jump": height + 70.0}.get(w.type, -50.0)
+		e.y = {"tanker": -110.0, "jump": height + 70.0, "riders": _row_above()}.get(w.type, -50.0)
 		extras.append(e)
 		if w.type == "tanker":
 			tanker = e
@@ -1882,8 +1917,12 @@ func _make(w: Dictionary, i: int) -> void:
 		var mark: Bomber = bombers[randi() % bombers.size()] if w.get("at_bombers", false) and not bombers.is_empty() else null
 		s.x = clampf((mark.x if mark and not mark.gone else p.x) + randf_range(-60.0, 60.0), 20.0, W - 20.0)
 		s.y = clampf((mark.y if mark and not mark.gone else p.y) + randf_range(-60.0, 60.0), 60.0, height - 30.0)
-		s.left = 1.5
-		s.full = 1.5
+		var goal := called() if mission.grid else null
+		if goal and i % 3 > 0:   # they know where you have to fly to help the team
+			s.x = clampf(goal.x + randf_range(-46.0, 46.0), 20.0, W - 20.0)
+			s.y = clampf(goal.y + BOMB_AHEAD + randf_range(-46.0, 46.0), 60.0, height - 30.0)
+		s.left = 1.25 / level.pace if mission.grid else 1.5
+		s.full = s.left
 		shells.append(s)
 		sound.emit("warn")
 		return
@@ -1965,7 +2004,13 @@ func _make(w: Dictionary, i: int) -> void:
 	if f.type == "radar":
 		f.look = w.get("start", 0.0)
 		f.dx = w.get("turn", 1.0)
-	if f.type in ["tank", "scud", "t72", "spg"]:
+	if f.type == "post":   # in the middle of a square
+		f.y = _row_above()
+		f.called = w.get("call", false)
+		f.fix = w.get("fix", false)
+		f.full = w.get("secs", 0.0)
+		f.left = f.full
+	if f.type in ["tank", "scud", "t72", "spg", "technical"]:
 		f.full = w.secs
 		f.left = w.secs
 	if f.type == "mig":
@@ -1997,7 +2042,7 @@ func _make(w: Dictionary, i: int) -> void:
 ## part left over is saved for the next enemy of its type: most scouts take 3 hits and every second or
 ## third takes 4, which adds up to 15%.
 func _toughen(type: String, hp: int) -> int:
-	if type in ["t72", "spg"]:   # more of them, firing faster, is enough
+	if type in ["t72", "spg", "technical"]:   # more of them, firing faster, is enough
 		return hp
 	var exact: float = hp * level.tough + owed.get(type, 0.0)
 	var whole := floori(exact + 0.0001)
@@ -2026,10 +2071,14 @@ func _move(f: Foe, dt: float) -> void:
 			_bait(f, dt)
 		elif f.type == "scud":
 			_ready_scud(f, dt)
-		elif f.type in ["t72", "spg"]:
+		elif f.type in ["t72", "spg", "technical"]:
 			_threaten(f, dt)
 		elif f.type == "radar":
-			f.look = wrapf(f.look + f.dx * level.pace * dt, -PI, PI)
+			var lure := _lure(f)
+			if lure:   # it follows a drone that comes close, and forgets you
+				f.look = rotate_toward(f.look, atan2(lure.y - f.y, lure.x - f.x), 6.0 * dt)
+			else:
+				f.look = wrapf(f.look + f.dx * level.pace * dt, -PI, PI)
 	elif f.type == "mig":
 		_chase(f, dt)
 		return
@@ -2100,6 +2149,163 @@ func _advance(f: Foe, dt: float) -> void:
 	_say(f.x, f.y + 70.0, "Line broken, %d of %d" % [broken, LOST_LIMIT], -12, 1.7, true)
 	if broken >= LOST_LIMIT:
 		_fail("The line broke in %d places. Go first to the troops whose ring is closest to running out." % LOST_LIMIT)
+
+
+# ---- The ground team's calls
+
+## The name of the grid square at a place on the screen. Rows are fixed to the ground and count upward.
+func square(x: float, y: float) -> String:
+	return "%s%d" % ["ABCD"[clampi(floori(x / CELL), 0, 3)], floori((scroll - y) / CELL) + 12]
+
+
+## The middle of the next row of squares above the screen
+func _row_above() -> float:
+	return -CELL * 0.5 - fposmod(CELL - fposmod(scroll, CELL), CELL)
+
+
+## The place the team wants hit now: the oldest call that is still open
+func called() -> Foe:
+	for f in foes:
+		if f.called and not f.gone and f.y > 140.0:   # clear of the box that names it
+			return f
+	return null
+
+
+## The first press reads the square under the circle back to the team. Only once they confirm it does the
+## next press drop a bomb, and a correction cancels what was confirmed.
+func _call_back() -> void:
+	if p.bomb_wait > 0.0:
+		return
+	var goal := called()
+	var c := bomb_mark()
+	if goal == null:
+		_say(p.x, p.y - 50.0, "No target yet. Wait for the team", -10, 1.0, true)
+		return
+	var there := _near(goal.x, goal.y, c.x, c.y, BOMB_REACH)
+	if goal.known >= 1.0:
+		if goal.fix:
+			_say(c.x, c.y - 52.0, "Hold", -10, 0.8, true)
+		elif there:
+			_drop_bomb()
+		else:
+			_say(c.x, c.y - 52.0, "Off the target. Hold", -10, 1.0, true)
+	elif there:
+		goal.known = 1.0
+		goal.wait = maxf(goal.wait, FIX_TIME - 0.8)   # a correction comes before you can drop
+		sound.emit("order")
+		_say(c.x, c.y - 52.0, "%s confirmed" % square(goal.x, goal.y), -10, 1.2, true)
+	else:
+		wasted += 1
+		sound.emit("warn")
+		_say(clampf(c.x, 90.0, W - 90.0), c.y - 52.0, "Negative, that's %s" % square(c.x, c.y), -10, 1.4, true)
+
+
+func _step_call(dt: float) -> void:
+	var goal := called()
+	if goal == null or dead_for > 0.0 or won_for > 0.0:
+		return
+	goal.left -= dt * level.pace
+	goal.wait += dt
+	if goal.fix and goal.wait > FIX_TIME and bombs.is_empty():
+		goal.fix = false
+		for f in foes:
+			if f.type == "post" and f != goal and not f.gone and not f.called and absf(f.y - goal.y) < CELL * 1.6:
+				f.called = true
+				f.full = goal.full
+				f.left = goal.left + FIX_TIME
+				goal.called = false
+				sound.emit("warn")
+				_say(W / 2, height * 0.3, "Correction! It's %s, not %s" % [square(f.x, f.y), square(goal.x, goal.y)], 0, 2.4, true)
+				return
+	if bombs.is_empty() and (goal.left <= 0.0 or goal.y > height - 70.0):
+		goal.called = false
+		broken += 1
+		sound.emit("hurt")
+		_say(W / 2, height * 0.3, "The team had to fall back, %d of %d" % [broken, LOST_LIMIT], 0, 1.9, true)
+		if broken >= LOST_LIMIT:
+			_fail("The team was driven back %d times. Read the square, line up the letter first, then the number." % LOST_LIMIT)
+
+
+# ---- Marking threats for other planes, and drones
+
+func _step_marks(dt: float) -> void:
+	if dead_for > 0.0 or won_for > 0.0:
+		return
+	var c := bomb_mark()
+	for f in foes:
+		if not f.ground or f.gone or f.type == "command" or f.known >= 1.0:
+			continue
+		if not _near(f.x, f.y, c.x, c.y, MARK_REACH):
+			f.known = maxf(0.0, f.known - dt * 0.4)
+			continue
+		f.known = minf(1.0, f.known + dt / MARK_TIME)
+		var mate := _bomber_near(f.x)
+		if f.known >= 1.0 and mate:
+			_say(f.x, f.y - 34.0, "Marked", -10, 0.9, true)
+			_strike(mate.x, mate.y - 24.0, f)
+
+
+func _strike(x: float, y: float, mark: Foe) -> void:
+	var m := Seeker.new()
+	m.x = x
+	m.y = y
+	m.ours = true
+	m.mark = mark
+	m.speed = 440.0
+	m.turn = 5.0
+	m.left = 3.0
+	m.ang = atan2(mark.x - x, y - mark.y)
+	seekers.append(m)
+	sound.emit("drop")
+
+
+func _send_drone() -> void:
+	var goal: Foe = null
+	for f in foes:
+		if f.ground and not f.gone and f.y > 10.0 and f.y < p.y + 60.0 and fleet.all(func(d: Drone) -> bool: return d.mark != f):
+			if goal == null or Vector2(f.x - p.x, f.y - p.y).length() < Vector2(goal.x - p.x, goal.y - p.y).length():
+				goal = f
+	if goal == null:
+		_say(p.x, p.y - 44.0, "Nothing to send it at", -10, 0.9, true)
+		return
+	var best: Drone = null
+	for d in fleet:
+		if d.mark == null and d.wait <= 0.0 and (best == null or absf(d.x - goal.x) < absf(best.x - goal.x)):
+			best = d
+	if best == null:
+		_say(p.x, p.y - 44.0, "Both drones are busy", -10, 0.9, true)
+		return
+	best.mark = goal
+	sound.emit("order")
+
+
+func _step_drones(dt: float) -> void:
+	for d in fleet:
+		if d.mark and d.mark.gone:
+			d.mark = null
+			d.wait = DRONE_WAIT
+		var home := Vector2(p.x + d.side * 46.0, p.y + 22.0)
+		var to := Vector2(d.mark.x, d.mark.y + 84.0) if d.mark else home
+		var here := Vector2(d.x, d.y)
+		var go := (to - here).limit_length((300.0 if d.mark else 230.0) * dt)
+		if d.mark == null and won_for > 0.0:
+			go = to - here
+		d.x += go.x
+		d.y += go.y
+		if here.distance_to(home) < 60.0 or d.mark:
+			d.wait -= dt
+		d.ang = rotate_toward(d.ang, atan2(go.x, -go.y) if go.length() > 1.5 * 60.0 * dt else 0.0, 6.0 * dt)
+		if d.mark and here.distance_to(to) < 12.0 and d.wait <= 0.0:
+			_strike(d.x, d.y - 12.0, d.mark)
+			d.wait = DRONE_WAIT
+
+
+## A drone that is close enough to draw a radar's beam
+func _lure(f: Foe) -> Drone:
+	for d in fleet:
+		if d.mark and _near(d.x, d.y, f.x, f.y, RADAR_RANGE * 1.1):
+			return d
+	return null
 
 
 ## A mobile launcher raises its missile and fires when its time runs out.
@@ -2336,6 +2542,9 @@ func _attack(f: Foe) -> void:
 		"nest":
 			_aim(f, 0.0, 112.0)
 			f.cool = 1.9
+		"technical":   # busy with the planes behind you
+			_aim(f, 0.0, 112.0)
+			f.cool = 5.0
 		"scout":
 			if f.move != "dive":
 				_aim(f, 0.0, 135.0)
@@ -2439,7 +2648,7 @@ func _kill(f: Foe) -> void:
 		stopped += 1
 	if f.guarded:
 		balloons += 1
-	if f.type in ["bunker", "bridge", "command"]:
+	if f.type in ["bunker", "bridge", "command"] or f.type == "post" and f.called:
 		targets += 1
 	if f.type == "samsite":
 		sites += 1

@@ -26,6 +26,12 @@ static func plan(sim: Sim, ticks: int) -> Vector2:
 		return _gunship(sim)
 	if m.radar and m.stealth:
 		to = _around_beams(sim, to)
+	if m.grid:
+		return _calls(sim, to)
+	if m.drones > 0:
+		_drones(sim)
+	if m.share:
+		to = _mark(sim, to)
 	if m.bombs:
 		to = _bombs(sim, to)
 	if sim.tanker:
@@ -92,6 +98,35 @@ static func _gunship(sim: Sim) -> Vector2:
 		way = -way
 		far = maxf(60.0, Sim.SIDE_REACH - out.length())
 	return c + way * far
+
+
+## Fly to the square the team wants, read it back, and drop once they confirm it.
+static func _calls(sim: Sim, to: Vector2) -> Vector2:
+	var goal := sim.called()
+	if goal == null:
+		return Vector2(180.0, sim.height * 0.6)
+	to = Vector2(goal.x, clampf(goal.y + Sim.BOMB_AHEAD, sim.height * 0.2, sim.height - 60.0))
+	if sim.p.bomb_wait <= 0.0 and sim.bombs.is_empty() and sim.bomb_mark().distance_to(Vector2(goal.x, goal.y)) < 34.0:
+		sim.press(true)
+		sim.press(false)
+	return to
+
+
+## Hold the threat that will fire soonest in the circle.
+static func _mark(sim: Sim, to: Vector2) -> Vector2:
+	var goal: Sim.Foe = null
+	for f in sim.foes:
+		if f.ground and f.type != "command" and f.known < 1.0 and f.y > 30.0 and f.y < sim.height * 0.66:
+			if goal == null or (f.left if f.full > 0.0 else 5.0) < (goal.left if goal.full > 0.0 else 5.0):
+				goal = f
+	return Vector2(goal.x, goal.y + Sim.BOMB_AHEAD) if goal else to
+
+
+## Send a drone whenever one is free and something is in reach.
+static func _drones(sim: Sim) -> void:
+	if sim.foes.any(func(f: Sim.Foe) -> bool: return f.ground and f.y > 60.0 and f.y < sim.p.y and sim.fleet.all(func(d: Sim.Drone) -> bool: return d.mark != f)) and sim.fleet.any(func(d: Sim.Drone) -> bool: return d.mark == null and d.wait <= 0.0):
+		sim.press(true)
+		sim.press(false)
 
 
 ## Fly wide of radars.

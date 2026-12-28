@@ -107,8 +107,7 @@ func _fly(path: String, level: Dictionary) -> void:
 				sim._circle(5.0)
 				f.x = sim.bomb_mark().x
 				f.y = sim.bomb_mark().y
-			sim.press(true)
-			sim.press(false)
+			sim._drop_bomb()
 			for i in 45:
 				sim._step_bombs(TICK)
 			_expect(f.gone, "one bomb destroys a " + type)
@@ -134,7 +133,13 @@ func _fly(path: String, level: Dictionary) -> void:
 		_check_frame(sim)
 	if m.throttle:
 		_check_throttle(sim)
-	if m.stealth:
+	if m.grid:
+		_check_calls(sim)
+	if m.share:
+		_check_marks(sim)
+	if m.drones > 0:
+		_check_drones(sim)
+	if m.stealth and m.bombs:
 		_check_doors(sim)
 	if m.identify:
 		_check_friends(sim)
@@ -228,6 +233,79 @@ func _check_missiles(sim: Sim) -> void:
 				sim._place(minf(330.0, sim.p.x + 4.0), 600.0)
 			sim._step_seekers(TICK)
 		_expect((sim.p.hp < Sim.HEALTH) != dodge, "a guided missile %s" % ("can be dodged" if dodge else "hits a plane that flies straight on"))
+	sim.start_over()
+
+
+## No bomb falls until the team confirms the square, and a correction cancels it.
+func _check_calls(sim: Sim) -> void:
+	sim.reset()
+	sim._make({"type": "post", "x": 135.0, "call": true, "fix": true, "secs": 12.0}, 0)
+	sim._make({"type": "post", "x": 315.0}, 0)
+	var a: Sim.Foe = sim.foes[0]
+	var b: Sim.Foe = sim.foes[1]
+	a.y += 270.0
+	b.y += 270.0
+	_expect(sim.square(135.0, a.y).begins_with("B") and sim.square(315.0, b.y) == "D" + sim.square(135.0, a.y).substr(1), "posts in one row share its number")
+	var press := func(f: Sim.Foe) -> void:
+		sim._place(f.x, f.y + Sim.BOMB_AHEAD)
+		sim.press(true)
+		sim.press(false)
+	press.call(b)
+	press.call(b)
+	_expect(sim.wasted == 2 and sim.bombs.is_empty(), "the wrong square is never confirmed or bombed")
+	press.call(a)
+	_expect(a.known >= 1.0 and sim.bombs.is_empty(), "the first press only confirms")
+	for i in int(Sim.FIX_TIME * 60) + 5:
+		sim._step_call(TICK)
+	_expect(sim.called() == b and b.known == 0.0, "a correction names the other post and cancels the clearance")
+	press.call(b)
+	_expect(sim.bombs.is_empty(), "the corrected square must be confirmed too")
+	press.call(b)
+	_expect(sim.bombs.size() == 1, "then a bomb can be released")
+	sim.reset()
+	for i in Sim.LOST_LIMIT:
+		sim._make({"type": "post", "x": 135.0, "call": true, "secs": 0.5}, 0)
+		sim.foes[-1].y = 200.0
+		for n in 60:
+			sim._step_call(TICK)
+	_expect(sim.failed != "", "%d calls that go unanswered fail the mission" % Sim.LOST_LIMIT)
+	sim.start_over()
+
+
+func _check_marks(sim: Sim) -> void:
+	sim.reset()
+	sim._make({"type": "technical", "x": 180.0, "secs": 9.0}, 0)
+	sim.foes[0].y = 200.0
+	sim._place(330.0, 200.0 + Sim.BOMB_AHEAD)
+	for i in 90:
+		sim._step_marks(TICK)
+	_expect(sim.seekers.is_empty(), "a threat outside the circle isn't marked")
+	sim._place(180.0, 200.0 + Sim.BOMB_AHEAD)
+	for i in 90:
+		sim._step_marks(TICK)
+	_expect(sim.seekers.size() == 1, "a marked threat draws one missile from a strike plane")
+	for i in 120:
+		sim._step_seekers(TICK)
+	_expect(sim.foes[0].gone, "and that missile destroys it")
+	sim.start_over()
+
+
+func _check_drones(sim: Sim) -> void:
+	sim.reset()
+	sim._place(180.0, 500.0)
+	sim._make({"type": "radar", "x": 180.0, "start": PI / 2.0, "turn": 0.0}, 0)
+	var f: Sim.Foe = sim.foes[0]
+	f.y = 360.0
+	_expect(sim.lit(f, sim.p.x, sim.p.y), "a radar can see the plane in its beam")
+	sim.press(true)
+	sim.press(false)
+	sim.press(true)
+	sim.press(false)
+	_expect(sim.fleet.filter(func(d: Sim.Drone) -> bool: return d.mark != null).size() == 1, "only one drone goes to each target")
+	for i in 240:
+		sim._step_drones(TICK)
+		sim._step_seekers(TICK)
+	_expect(f.gone and sim.fleet.all(func(d: Sim.Drone) -> bool: return d.mark == null), "the drone destroys it and comes back")
 	sim.start_over()
 
 
@@ -538,7 +616,7 @@ func _pilot(sim: Sim, ticks: int) -> void:
 func _check_markings() -> void:
 	print("markings")
 	for folder in DirAccess.get_directories_at("res://art/markings"):
-		for plane: String in ["player", "wingman", "dh4", "bomber", "p40", "p400", "b26", "b17", "p51", "p47", "p38", "bf109", "fw190", "me110", "zero", "val", "kate", "c54", "c119", "t6", "yak", "f86", "mig15", "f84", "u2", "rf101", "f104", "sr71", "f105", "f4", "mig21", "c130", "b52", "ac130", "f15", "f15e", "tornado", "mig29", "a10", "f16", "kc135", "scout", "twoseater", "ace", "balloon"]:
+		for plane: String in ["player", "wingman", "dh4", "bomber", "p40", "p400", "b26", "b17", "p51", "p47", "p38", "bf109", "fw190", "me110", "zero", "val", "kate", "c54", "c119", "t6", "yak", "f86", "mig15", "f84", "u2", "rf101", "f104", "sr71", "f105", "f4", "mig21", "c130", "b52", "ac130", "f15", "f15e", "tornado", "mig29", "a10", "f16", "f22", "f35", "cv22", "kc135", "scout", "twoseater", "ace", "balloon"]:
 			var mark := "res://art/markings/%s/%s.png" % [folder, plane]
 			var fits: bool = ResourceLoader.exists(mark) and load(mark).get_size() == load("res://art/sprites/%s.png" % plane).get_size()
 			_expect(fits, "%s markings fit the %s" % [folder, plane])
