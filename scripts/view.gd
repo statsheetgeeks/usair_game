@@ -12,6 +12,8 @@ const PROPS := {
 	"b17": [[-29.7, -26, 12], [-15.4, -26, 12], [15.4, -26, 12], [29.7, -26, 12]],
 	"p51": [[0, -30, 14]], "p47": [[0, -32, 16]], "p38": [[-13, -22, 11], [13, -22, 11]],
 	"bf109": [[0, -27, 13]], "fw190": [[0, -27, 13]], "me110": [[-15, -25, 13], [15, -25, 13]],
+	"c54": [[-32.5, -23.5, 12], [-16.8, -23.5, 12], [16.8, -23.5, 12], [32.5, -23.5, 12]], "c119": [[-18.2, -22, 14], [18.2, -22, 14]],
+	"t6": [[0, -26, 13]], "yak": [[0, -26, 12]],
 	"zero": [[0, -25, 13]], "val": [[0, -28, 14]], "kate": [[0, -32, 14]],
 }
 
@@ -56,6 +58,7 @@ func _draw() -> void:
 	_origin = shake
 	_plain()
 	_draw_ground()
+	_draw_corridor()
 	_draw_strips(now)
 	_draw_ships()
 	_draw_extras()
@@ -82,6 +85,8 @@ func _draw() -> void:
 	_draw_bombers()
 	_draw_foes()
 	_draw_wingman(now)
+	_draw_fog(now)
+	_draw_tails(now)
 	_plain()
 	for b in sim.shots:
 		draw_line(Vector2(b.x, b.y), Vector2(b.x - b.vx * 0.02, b.y - b.vy * 0.02), Color("ffe9a0"), 3.0)
@@ -97,7 +102,10 @@ func _draw() -> void:
 	_draw_aim()
 	_draw_turrets()
 	_draw_sights()
+	_draw_cargo_mark()
 	_draw_ammo()
+	_draw_fuel()
+	_draw_wind()
 	_draw_ace_bar()
 	_draw_sides()
 
@@ -141,7 +149,7 @@ func _oval(x: float, y: float, a: float, b: float, col: Color) -> void:
 
 
 func _propellers(pic: String, x: float, y: float, ang: float, k := 1.0) -> void:
-	for q: Array in PROPS[pic]:
+	for q: Array in PROPS.get(pic, []):   # jets have none
 		_propeller(x, y, ang, q[2] * k, q[1] * k, q[0] * k)
 
 
@@ -171,11 +179,69 @@ func _draw_ground() -> void:
 		i += 1
 
 
+## The two sides of the air corridor. The land outside it is darker.
+func _draw_corridor() -> void:
+	var half := sim.mission.corridor
+	if half == 0.0 or title:
+		return
+	_plain()
+	var out := sim.p.outside > 0.0
+	var shade := Color(0.16, 0.03, 0.03, 0.42) if out else Color(0.02, 0.06, 0.12, 0.36)
+	var step := 20.0
+	var y: float = fmod(sim.scroll, step) - step
+	while y < sim.height + step:
+		var a := sim.corridor(y)
+		var b := sim.corridor(y + step)
+		for side: float in [-1.0, 1.0]:
+			var edge := -12.0 if side < 0.0 else W + 12.0
+			draw_colored_polygon(PackedVector2Array([Vector2(edge, y), Vector2(a + side * half, y), Vector2(b + side * half, y + step), Vector2(edge, y + step)]), shade)
+			if posmod(roundi((sim.scroll - y) / step), 2) == 0:
+				draw_line(Vector2(a + side * half, y), Vector2(b + side * half, y + step), RED if out else Color(1, 1, 1, 0.8), 3.0, true)
+		y += step
+
+
+## Fog hides what is under it. Planes keep their lights on, and it thins out around you.
+func _draw_fog(now: float) -> void:
+	var banks := sim.extras.filter(func(e: Sim.Extra) -> bool: return e.kind == "fog")
+	if banks.is_empty():
+		return
+	for e: Sim.Extra in banks:
+		var gap := Vector2(e.x - sim.p.x, (e.y - sim.p.y) * 1.4).length()
+		_put("cloud", e.x, e.y, 0.0, e.size, e.size, Color(0.93, 0.95, 0.97, 0.93 * clampf(gap / 210.0, 0.3, 1.0)))
+	_plain()
+	for f in sim.foes:
+		if f.ground:
+			continue
+		var on := fmod(now * 1.6 + f.x0, 1.0) < 0.6
+		for side: float in [-1.0, 1.0]:
+			var at := Vector2(f.x, f.y) + Vector2(side * f.r * 1.1, 0).rotated(f.ang)
+			var col := RED if side < 0.0 else Color("3fbf6a")
+			_oval(at.x, at.y, 8, 8, Color(col, 0.3 if on else 0.12))
+			_oval(at.x, at.y, 3.4, 3.4, Color(col.lightened(0.25), 1.0 if on else 0.5))
+
+
+## Arrows under the plane while a MiG is behind it. They turn green when the speed brake is ready.
+func _draw_tails(now: float) -> void:
+	if not sim.mission.brakes or title or sim.dead_for > 0.0 or not sim.tailed():
+		return
+	_plain()
+	var col := Color("9fe07a") if sim.p.bomb_wait <= 0.0 else RED
+	for i in 2:
+		var y := sim.p.y + 48.0 + i * 12.0 - fmod(now * 24.0, 12.0)
+		draw_polyline([Vector2(sim.p.x - 13, y + 9), Vector2(sim.p.x, y), Vector2(sim.p.x + 13, y + 9)], col, 4.0, true)
+
+
 func _draw_squads(now: float) -> void:
 	for s in sim.squads:
 		if s.wreck:
 			_put("wreck", s.x, s.y)
 			continue
+		if s.foe and s.foe.full > 0.0 and not s.free:   # the time left before a tank breaks through
+			_plain()
+			var k := clampf(s.foe.left / s.foe.full, 0.0, 1.0)
+			var col := RED if s.foe.left < 4.0 else Color("ffd257") if s.foe.left < 7.0 else Color("9fe07a")
+			draw_circle(Vector2(s.x, s.y + 5), 37.0, Color(0.05, 0.1, 0.15, 0.3))
+			draw_arc(Vector2(s.x, s.y + 5), 37.0, -PI / 2.0, -PI / 2.0 + TAU * k, 48, col, 6.0 if s.foe.left < 4.0 and fmod(now * 4.0, 1.0) < 0.5 else 4.0, true)
 		for i in 5:
 			var bob := sin(now * 14.0 + i * 2.0) * 1.5 if s.free else 0.0
 			_put("soldier", s.x + (i - 2) * 11.0, s.y + (i % 2) * 11.0 + bob, 0.0, 1.35, 1.35)
@@ -183,7 +249,7 @@ func _draw_squads(now: float) -> void:
 
 func _draw_strips(now: float) -> void:
 	for s in sim.strips:
-		_put("strip", s.x, s.y)
+		_put("runway" if s.runway else "strip", s.x, s.y)
 		if not s.used and sim.p.rearm == 0.0:   # arrows that lead the eye to the strip
 			_plain()
 			for i in 3:
@@ -304,13 +370,69 @@ func _draw_ammo() -> void:
 		return
 	_plain()
 	if p.rearm > 0.0:   # a ring that fills while the plane is on the strip
-		draw_arc(Vector2(p.x, p.y), 40.0, -PI / 2.0, -PI / 2.0 + TAU * p.rearm, 40, Color("9fe07a"), 5.0, true)
+		_landing_ring()
 	var left := float(p.ammo) / sim.mission.ammo
 	var y := sim.height - 52.0
 	_text("AMMO", 40.0, y - 6.0, 15, 1.0)
 	draw_style_box(_bar_back, Rect2(16, y, 124, 14))
 	if p.ammo > 0:
 		draw_style_box(_bar if left < 0.3 else _bar_ammo, Rect2(18, y + 2, maxf(6.0, 120.0 * left), 10))
+
+
+func _landing_ring() -> void:
+	draw_arc(Vector2(sim.p.x, sim.p.y), 40.0, -PI / 2.0, -PI / 2.0 + TAU * sim.p.rearm, 40, Color("9fe07a"), 5.0, true)
+
+
+## The circle where a load dropped now would land, with a line that shows how far the wind carries it
+func _draw_cargo_mark() -> void:
+	var p := sim.p
+	if title or sim.dead_for > 0.0 or sim.won_for > 0.0:
+		return
+	_plain()
+	if sim.mission.goal == "loads" and p.rearm > 0.0:
+		_landing_ring()
+	if sim.mission.cargo == "":
+		return
+	var c := sim.cargo_mark()
+	var ready := p.bomb_wait <= 0.0
+	var col := Color("9fe07a") if ready else Color(1, 1, 1, 0.55)
+	if sim.mission.wind:
+		col = Color("1f8a3b") if ready else Color(0.2, 0.28, 0.36, 0.6)   # dark enough to see on snow
+		draw_dashed_line(Vector2(p.x, p.y - 34.0), c, Color(col, 0.8), 2.5, 7.0)
+	draw_arc(c, 17.0, 0, TAU, 28, col, 3.5, true)
+	_oval(c.x, c.y, 3.5, 3.5, col)
+
+
+func _draw_fuel() -> void:
+	if sim.mission.fuel == 0.0 or title:
+		return
+	_plain()
+	var y := sim.height - 52.0
+	_text("FUEL", 40.0, y - 6.0, 15, 1.0)
+	draw_style_box(_bar_back, Rect2(16, y, 124, 14))
+	# The white mark is what the rest of the flight needs
+	var need := maxf(0.0, (sim.mission.waves[-1].t - sim.time) / sim.mission.fuel)
+	draw_style_box(_bar if sim.p.fuel < need + 0.04 else _bar_ammo, Rect2(18, y + 2, maxf(6.0, 120.0 * sim.p.fuel), 10))
+	draw_rect(Rect2(17.0 + 120.0 * need, y - 3.0, 3.0, 20.0), Color.WHITE)
+
+
+## An arrow for the crosswind, longer when it blows harder
+func _draw_wind() -> void:
+	if sim.mission.wind == 0.0 or title:
+		return
+	_plain()
+	var y := sim.height - 42.0
+	_text("WIND", 78.0, y - 16.0, 15, 1.0)
+	draw_style_box(_bar_back, Rect2(16, y - 10, 124, 20))
+	var tip := 78.0 + sim.gust() * 0.95
+	var way := signf(tip - 78.0)
+	var white := Color.WHITE
+	draw_line(Vector2(78, y), Vector2(tip, y), white, 4.0, true)
+	draw_polyline([Vector2(tip - way * 7.0, y - 6), Vector2(tip, y), Vector2(tip - way * 7.0, y + 6)], white, 4.0, true)
+	for i in 26:   # snow blowing with it
+		var fall := fmod(sim.elapsed * (70.0 + i * 5.0) + i * 97.0, sim.height + 40.0) - 20.0
+		var x := fposmod(i * 71.0 + fall * sim.gust() * 0.012, W)
+		_oval(x, fall, 2.0, 2.0, Color(1, 1, 1, 0.85))
 
 
 func _draw_guns() -> void:
@@ -333,7 +455,7 @@ func _draw_guns() -> void:
 func _draw_alerts(now: float) -> void:
 	_plain()
 	for s in sim.squads:
-		if s.wreck or s.free or s.foe == null or s.foe.gone or s.y <= 20.0 or s.y >= sim.height - 40.0:
+		if s.wreck or s.free or s.foe == null or s.foe.gone or s.foe.full > 0.0 or s.y <= 20.0 or s.y >= sim.height - 40.0:
 			continue
 		var y := s.y - 22.0 + sin(now * 6.0) * 2.0
 		draw_style_box(_badge, Rect2(s.x - 9, y - 10, 18, 18))
@@ -394,6 +516,11 @@ func _draw_player() -> void:
 	if (sim.dead_for > 0.0 and sim.failed == "") or (p.safe > 0.0 and floori(p.safe * 12.0) % 2 != 0 and not just_started):
 		return
 	var k := 1.9 if title else 1.0 - 0.2 * p.low
+	if p.brake > 0.0:   # the speed brakes, one on each side
+		draw_set_transform(_origin + Vector2(p.x, p.y), p.bank * 0.16)
+		for side: float in [-1.0, 1.0]:
+			draw_line(Vector2(side * 4, 12), Vector2(side * 15, 17), Color("1d1a16"), 6.0, true)
+			draw_line(Vector2(side * 4, 12), Vector2(side * 14, 16.5), Color("c4342a"), 3.0, true)
 	_put(sim.mission.plane, p.x, p.y, p.bank * 0.16, k * (1.0 - absf(p.bank) * 0.22), k)
 	_propellers(sim.mission.plane, p.x, p.y, p.bank * 0.16, k)
 	if p.muzzle > 0.0 and sim.mission.turrets:
@@ -416,6 +543,8 @@ func _draw_fx(e: Sim.Fx) -> void:
 			draw_arc(at, e.r * (0.3 + k * 0.8), 0, TAU, 40, Color(1, 0.94, 0.78, 1.0 - k), 5.0 * (1.0 - k) + 0.1, true)
 		"spark":
 			draw_line(at, at - Vector2(e.vx, e.vy) * 0.04, Color(1, 0.84, 0.43, 1.0 - k), 2.0)
+		"marker":   # colored smoke from a spotter plane
+			_oval(e.x, e.y, e.r * (0.6 + k), e.r * (0.6 + k), Color(0.95, 0.55, 0.2, 0.7 * (1.0 - k)))
 		"foam":
 			_oval(e.x, e.y, e.r * (1.0 + k), e.r * (1.0 + k), Color(0.92, 0.97, 1, 0.6 * (1.0 - k)))
 		"fire":
@@ -439,6 +568,9 @@ func _draw_ring(f: Sim.Foe) -> void:
 ## The trapped men. Until you come near, all you see is a mirror flash among the trees.
 func _draw_pockets(now: float) -> void:
 	for k in sim.pockets:
+		if sim.mission.cargo:
+			_draw_waiting(k, now)
+			continue
 		if k.shown > 0.0:
 			_put("clearing", k.x, k.y, 0.0, 1.0, 1.0, Color(1, 1, 1, k.shown))
 			for i in 4:
@@ -458,6 +590,39 @@ func _draw_pockets(now: float) -> void:
 				_oval(c.x, c.y, 4, 4, Color.WHITE)
 
 
+## Berlin children waiting for candy, or the marked spot where the engineers need a bridge section
+func _draw_waiting(k: Sim.Pocket, now: float) -> void:
+	var reach: float = Sim.CARGO[sim.mission.cargo].reach
+	if sim.mission.cargo == "section":
+		_put("dropzone", k.x, k.y)
+		for i in 3:
+			_put("soldier", k.x + [-34, 36, 0][i], k.y + [2, -2, 30][i], 0.0, 1.35, 1.35)
+	else:
+		_plain()
+		_oval(k.x, k.y + 2, 42, 32, Color(0.45, 0.42, 0.34, 0.75))
+		for i in 7:
+			var jump := absf(sin(now * (9.0 if k.fed else 4.0) + i * 1.7)) * -4.0
+			_put("child", k.x + [-28, -14, 2, 18, 30, -8, 12][i], k.y + [4, -12, 10, -10, 8, 20, 22][i] + jump, 0.0, 1.5, 1.5,
+				[Color.WHITE, Color("ffd9a0"), Color("bfe0ff"), Color("ffc4bd")][i % 4])
+	if not k.fed:
+		_plain()
+		draw_arc(Vector2(k.x, k.y), reach, 0, TAU, 44, Color("e0631a") if sim.mission.cargo == "section" else Color.WHITE, 3.0, true)
+
+
+## A bridge section comes down under two big parachutes, and candy under a handkerchief.
+func _draw_load(c: Sim.Parcel) -> void:
+	var k := clampf(c.fall / c.full, 0.0, 1.0)
+	var x := c.x - c.drift * k
+	var y: float = c.y + Sim.CARGO[sim.mission.cargo].ahead * 0.6 * k * k
+	if sim.mission.cargo == "candy":
+		_put("candy", x, y, sin(c.fall * 7.0) * 0.2, 0.8 + 0.5 * k, 0.8 + 0.5 * k)
+		return
+	_put("section", x, y, 0.12, 0.85 + 0.35 * k, 0.85 + 0.35 * k)
+	if not c.landed:
+		for side: float in [-14.0, 14.0]:
+			_put("chute", x + side, y - 16.0 - 10.0 * k, 0.0, 0.7 + 0.4 * k, 0.7 + 0.4 * k)
+
+
 func _draw_parcels() -> void:
 	var p := sim.p
 	if sim.mission.supplies and p.low > 0.05 and sim.dead_for == 0.0:   # where a parcel dropped now would land
@@ -468,7 +633,9 @@ func _draw_parcels() -> void:
 		draw_arc(c, 16.0, 0, TAU, 28, col, 3.0, true)
 		_oval(c.x, c.y, 3, 3, col)
 	for c in sim.parcels:
-		if c.landed:
+		if sim.mission.cargo:
+			_draw_load(c)
+		elif c.landed:
 			_put("parcel", c.x, c.y, 0.2)
 		else:
 			var up := c.fall * 26.0

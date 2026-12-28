@@ -17,6 +17,9 @@ const KIND := {
 	"bunker": {"hp": 30, "r": 27.0, "points": 600, "ground": true, "armored": true},
 	"bridge": {"hp": 50, "r": 30.0, "points": 1000, "ground": true, "armored": true},
 	"truck": {"hp": 8, "r": 17.0, "points": 200, "ground": true},
+	"tank": {"hp": 30, "r": 22.0, "points": 500, "ground": true},
+	"mig": {"hp": 15, "r": 18.0, "points": 700},
+	"transport": {"hp": 1, "r": 30.0, "points": 0},
 	"destroyer": {"hp": 34, "r": 26.0, "points": 800, "ground": true},
 }
 
@@ -24,5 +27,5 @@ const KIND := {
 const BLAME := {
 	"scout": "enemy scouts", "twoseater": "two-seater gunners", "ace": "the ace",
 	"nest": "gun nests", "flak": "artillery", "ram": "collisions", "val": "dive bombers", "bomb": "falling bombs",
-	"destroyer": "destroyers", "diver": "diving planes", "bunker": "strongpoints", "carrier": "the carrier's guns", "balloon": "the guns around the balloons",
+	"destroyer": "destroyers", "diver": "diving planes", "bunker": "strongpoints", "carrier": "the carrier's guns", "tank": "tanks", "mig": "MiGs on your tail", "balloon": "the guns around the balloons",
 }

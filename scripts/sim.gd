@@ -24,6 +24,19 @@ const BOMB_AHEAD := 120.0      ## a bomb lands this far in front of the plane
 const BOMB_REACH := 46.0       ## how wide its blast is
 const BOMB_DAMAGE := 65
 const BOMB_WAIT := 1.5         ## seconds before the next bomb is ready
+const RUNWAY_REACH := 24.0     ## how near the middle of a runway the plane must be to land
+const LAND_TIME := 1.4         ## seconds lined up over a runway before the plane is down
+const LOST_LIMIT := 3          ## parts of the line that can break between two checkpoints
+const BRAKE_WAIT := 2.5        ## seconds before the speed brake works again
+const BRAKE_REACH := 330.0     ## how far behind you a plane is thrown off by it
+const BRAKE_FUEL := 0.02       ## the part of a full tank that one use costs
+## The loads that are dropped with one press of the button.
+##   ahead  how far in front of the plane it lands    fall  seconds until it lands
+##   reach  how near the middle it must land          wait  seconds before the next one is ready
+const CARGO := {
+	"candy": {"ahead": 70.0, "fall": 1.0, "reach": 44.0, "wait": 0.8, "points": 500, "done": "Candy delivered +500", "missed": "Missed them"},
+	"section": {"ahead": 105.0, "fall": 1.7, "reach": 40.0, "wait": 2.2, "points": 1000, "done": "Bridge section down safely +1000", "missed": "Lost in the snow"},
+}
 
 ## The difficulty levels. Easy is the game as it was first balanced.
 ##   pace   how often enemies shoot      tough     how many hits enemies take
@@ -57,6 +70,9 @@ class Player:
 	var aim := 0.0      ## where the turrets point: 0 is ahead, clockwise
 	var bomb_wait := 0.0
 	var rearm := 0.0    ## progress of a landing, 0 to 1
+	var fuel := 1.0
+	var brake := 0.0    ## seconds left with the speed brake out
+	var outside := 0.0  ## seconds spent outside the corridor
 
 class Foe:
 	var type := ""
@@ -84,6 +100,8 @@ class Foe:
 	var near := false      ## the player is inside a guarded balloon's ring
 	var at_bombers := false
 	var paired := false
+	var left := 0.0        ## seconds until a tank breaks through the troops below it
+	var full := 0.0
 	var gone := false
 
 class Shot:
@@ -136,6 +154,8 @@ class Parcel:
 	var y := 0.0
 	var fall := 1.0     ## seconds until it lands
 	var landed := false
+	var full := 1.0
+	var drift := 0.0    ## how far the wind carries it on the way down
 	var gone := false
 
 class Wingman:
@@ -159,6 +179,8 @@ class Strip:
 	var x := 0.0
 	var y := -170.0
 	var used := false
+	var runway := false ## a Berlin runway, where lining up is enough to land
+	var gone := false
 
 class Carrier:
 	var x := 0.0
@@ -176,7 +198,7 @@ class Torpedo:
 	var gone := false
 
 ## Something with no rules of its own that is only there to be seen or aimed at:
-## "river" under a bridge, or "friend" for a friendly plane passing by
+## "river" under a bridge, "friend" for a friendly plane passing by, or "fog"
 class Extra:
 	var kind := ""
 	var pic := ""
@@ -253,6 +275,10 @@ var strips: Array[Strip] = []
 var torpedoes: Array[Torpedo] = []
 var extras: Array[Extra] = []
 var bombs: Array[Bomb] = []
+var loads := 0          ## landings made with a full load
+var held := 0           ## parts of the line that were saved
+var broken := 0         ## parts of the line lost since the last checkpoint
+var downed := 0         ## MiGs shot down
 var targets := 0        ## bridges and strongpoints destroyed
 var stick := Vector2.ZERO   ## how the aiming stick is pushed
 var center := Vector2.ZERO  ## the middle of a roaming formation
@@ -317,6 +343,10 @@ func reset(cp := 0, keep := {}) -> void:
 	ships_safe = keep.get("ships_safe", 0)
 	runs = keep.get("runs", 0)
 	targets = keep.get("targets", 0)
+	loads = keep.get("loads", 0)
+	held = keep.get("held", 0)
+	downed = keep.get("downed", 0)
+	broken = 0
 	stick = Vector2.ZERO
 	center = Vector2(W / 2, height * 0.5)
 	friendly = keep.get("friendly", 0)
@@ -330,6 +360,8 @@ func reset(cp := 0, keep := {}) -> void:
 	p.y = height * mission.start_y
 	p.gun = keep.get("gun", 1)
 	p.ammo = mission.ammo
+	if mission.fuel and cp > 0:   # always enough to finish, with some to spare for the speed brake
+		p.fuel = minf(1.0, maxf(keep.get("fuel", 1.0), (mission.waves[-1].t - time) / mission.fuel + 0.2))
 	for list: Array in [foes, shots, fire, shells, drops, squads, fx, queue, pockets, parcels, bombers, ships, strips, torpedoes, extras, bombs]:
 		list.clear()
 	shake = 0.0
@@ -361,7 +393,7 @@ func reset(cp := 0, keep := {}) -> void:
 func _save() -> void:
 	saved = {"score": score, "freed": freed, "hits": hits, "gun": p.gun, "detour": detour, "balloons": balloons,
 		"supplied": supplied, "wasted": wasted, "passes": passes, "ships_safe": ships_safe,
-		"runs": runs, "friendly": friendly, "targets": targets, "bombers": bombers.map(func(b: Bomber) -> int: return 0 if b.gone else 1)}
+		"runs": runs, "friendly": friendly, "targets": targets, "loads": loads, "held": held, "downed": downed, "fuel": p.fuel, "bombers": bombers.map(func(b: Bomber) -> int: return 0 if b.gone else 1)}
 
 
 ## Move the plane by a finger's movement on the screen.
@@ -374,7 +406,7 @@ func drag(by: Vector2) -> void:
 
 func _place(x: float, y: float) -> void:
 	p.x = clampf(x, 18.0, W - 18.0)
-	p.y = clampf(y, 70.0, height - 34.0)
+	p.y = clampf(y, 70.0, minf(height * mission.floor_y, height - 34.0))
 
 
 ## The extra button was pressed or let go. What it does depends on the plane.
@@ -384,6 +416,10 @@ func press(down: bool) -> void:
 		return
 	if mission.bombs and down and not action:
 		_drop_bomb()
+	if mission.cargo and down and not action:
+		_drop_cargo()
+	if mission.brakes and down and not action:
+		_brake()
 	if mission.torpedoes and action and not down:
 		if p.steady >= 1.0 and carrier and carrier.turning == 0.0:
 			_launch()
@@ -438,6 +474,12 @@ func progress() -> Array[int]:
 			return [bombers.filter(func(b: Bomber) -> bool: return not b.gone).size(), mission.formation.size()]
 		"targets":
 			return [targets, mission.count("bunker") + mission.count("bridge")]
+		"loads":
+			return [loads, mission.count("runway")]
+		"line":
+			return [held, mission.count("tank")]
+		"migs":
+			return [downed, mission.total("mig")]
 	return [freed, mission.count("nest")]
 
 
@@ -448,7 +490,7 @@ func step(dt: float) -> void:
 		freeze -= dt
 		return
 	elapsed += dt
-	ground_speed = mission.scroll * (1.0 - (0.65 if p.rearm > 0.0 else 0.45) * p.low)
+	ground_speed = mission.scroll * (1.0 - (0.65 if p.rearm > 0.0 else 0.45) * p.low) * (0.6 if p.brake > 0.0 else 1.0)
 	scroll += ground_speed * dt
 	if gate.is_empty():
 		time += dt
@@ -516,6 +558,7 @@ func _checkpoints() -> void:
 	for i in mission.checkpoints.size():
 		if i > checkpoint and time >= mission.checkpoints[i] and dead_for == 0.0:
 			checkpoint = i
+			broken = 0
 			if level.repair:
 				p.hp = HEALTH
 			_save()
@@ -527,6 +570,8 @@ func _fly(dt: float) -> void:
 	if steer != Vector2.ZERO:
 		var speed: float = (0.71 if steer.x != 0.0 and steer.y != 0.0 else 1.0) * 190.0 * tune.handling * mission.handling * dt
 		_place(p.x + signf(steer.x) * speed, p.y + signf(steer.y) * speed)
+	if mission.wind:   # the same wind that carries the load pushes the plane
+		_place(p.x + gust() * 0.45 * dt, p.y)
 	if is_nan(p.last_x):
 		p.last_x = before
 	p.bank += (clampf((p.x - p.last_x) / dt / 260.0, -1.0, 1.0) - p.bank) * minf(1.0, dt * 10.0)
@@ -551,18 +596,25 @@ func _fly(dt: float) -> void:
 			_shoot(-14, 0)
 			_shoot(14, 0)
 	p.muzzle -= dt
-	p.low = move_toward(p.low, 1.0 if action and (mission.supplies or mission.ammo) else 0.0, dt * 2.5)
+	p.low = move_toward(p.low, 1.0 if action and (mission.supplies or mission.ammo) or p.rearm > 0.0 and mission.goal == "loads" else 0.0, dt * 2.5)
 	if mission.torpedoes:
 		_line_up(before, dt)
 	if mission.rear_gunner:
 		_rear_gun(dt)
 	p.bomb_wait -= dt
+	p.brake -= dt
+	if mission.corridor:
+		_keep_inside(dt)
+	if mission.fuel and won_for == 0.0:
+		p.fuel = maxf(0.0, p.fuel - dt / mission.fuel)
+		if p.fuel <= 0.0:
+			_fail("You ran out of fuel. The speed brake burns extra, so save it for a MiG that is right behind you.")
 	if p.hp <= 1 and randf() < 0.3:
 		_puff(p.x, p.y, "smoke", 0, 70, 5, 0.6)
 
 
 func _may_fire() -> bool:
-	if won_for > 0.0 or (mission.hold_fire and not action):
+	if won_for > 0.0 or mission.unarmed or (mission.hold_fire and not action):
 		return false
 	if mission.ammo == 0:
 		return true
@@ -606,9 +658,10 @@ func _rear_gun(dt: float) -> void:
 func _step_foes(dt: float) -> void:
 	for f in foes:
 		_move(f, dt)
-		if not f.ground and dead_for == 0.0 and _near(f.x, f.y, p.x, p.y, f.r + 5.0):
+		var passing := f.type == "mig" and f.wait > 0.0 and f.y > p.y - 70.0   # it is going by, not into you
+		if not f.ground and not passing and dead_for == 0.0 and _near(f.x, f.y, p.x, p.y, f.r + 5.0):
 			_hurt("ram")
-			if f.type in ["scout", "diver"] and p.safe > 1.5 and not f.gone:
+			if f.type in ["scout", "diver"] and not mission.unarmed and p.safe > 1.5 and not f.gone:
 				_kill(f)
 
 
@@ -740,6 +793,9 @@ func _hit_ship(a: Ship) -> void:
 
 ## Hold LAND over a grass strip to touch down, rearm and patch up the plane.
 func _step_strips(dt: float) -> void:
+	if mission.goal == "loads":
+		_step_runways(dt)
+		return
 	if mission.ammo == 0:
 		return
 	var over: Strip = null
@@ -764,6 +820,54 @@ func _step_strips(dt: float) -> void:
 		if strip_wait > 2.0:
 			strip_wait = 0.0
 			_make({"type": "strip", "x": 84.0}, 0)
+
+
+## Stay over the middle of a runway for a moment to land. There is one try at each.
+func _step_runways(dt: float) -> void:
+	var over: Strip = null
+	for s in strips:
+		s.y += ground_speed * dt
+		if s.y >= height + 180.0:
+			s.gone = true
+		if s.used:
+			continue
+		if absf(p.x - s.x) < RUNWAY_REACH and absf(p.y - s.y) < 150.0:
+			over = s
+		elif s.y > p.y + 170.0:
+			s.used = true
+			_say(W / 2, height * 0.3, "Missed the runway. No second tries", 0, 1.8, true)
+	strips = strips.filter(func(s: Strip) -> bool: return not s.gone)
+	if over == null or dead_for > 0.0:
+		p.rearm = 0.0
+		return
+	p.rearm += dt / LAND_TIME
+	if p.rearm >= 1.0:
+		p.rearm = 0.0
+		over.used = true
+		over.gone = false
+		loads += 1
+		score += 1000
+		p.hp = mini(HEALTH, p.hp + 1)
+		sound.emit("good")
+		_say(p.x, p.y - 44.0, "10 tons delivered +1000", -20, 1.6, true)
+
+
+## The middle of the air corridor at one height on the screen
+func corridor(y: float) -> float:
+	return 180.0 + 44.0 * sin((scroll + height - y) / 1700.0 * TAU)
+
+
+## Outside the corridor, guns on the ground open up after a moment.
+func _keep_inside(dt: float) -> void:
+	if absf(p.x - corridor(p.y)) < mission.corridor or won_for > 0.0:
+		p.outside = 0.0
+		return
+	if p.outside == 0.0:
+		_say(p.x, p.y - 44.0, "Back into the corridor!", -10, 1.2, true)
+	p.outside += dt
+	if p.outside > 1.0:
+		p.outside = 0.01
+		_make({"type": "burst"}, 0)
 
 
 ## A torpedo run is lined up by holding the button and not moving sideways. Moving up and down is fine.
@@ -906,7 +1010,50 @@ func _defend(b: Bomber, dt: float) -> void:
 			return
 
 
-# ---- Bombs
+# ---- Bombs, loads and the speed brake
+
+## The crosswind right now: how far to the side a load would drift. It swings from one side to the other.
+func gust() -> float:
+	return mission.wind * level.pace * (0.75 * sin(elapsed * 0.45) + 0.25 * sin(elapsed * 1.2))
+
+
+## Where a load dropped right now would land
+func cargo_mark() -> Vector2:
+	return Vector2(p.x + gust(), p.y - CARGO[mission.cargo].ahead)
+
+
+func _drop_cargo() -> void:
+	if p.bomb_wait > 0.0:
+		return
+	var kind: Dictionary = CARGO[mission.cargo]
+	var at := cargo_mark()
+	p.bomb_wait = kind.wait
+	var c := Parcel.new()
+	c.x = at.x
+	c.y = at.y   # the circle marks a spot on the ground, which keeps moving while the load comes down
+	c.fall = kind.fall
+	c.full = kind.fall
+	c.drift = at.x - p.x
+	parcels.append(c)
+	sound.emit("drop")
+
+
+## Slow down so suddenly that a plane close behind flies past, into your guns.
+func _brake() -> void:
+	if p.bomb_wait > 0.0:
+		return
+	p.bomb_wait = BRAKE_WAIT
+	p.brake = 0.7
+	p.fuel -= BRAKE_FUEL
+	sound.emit("drop")
+	for f in foes:
+		if f.type == "mig" and f.wait == 0.0 and f.y > p.y and f.y - p.y < BRAKE_REACH and f.y < height:
+			f.wait = 0.01
+			f.dx = 1.0 if f.x > p.x or f.x < 60.0 else -1.0
+			f.x0 = clampf(p.x + f.dx * 34.0, 30.0, W - 30.0)
+			f.cool = 1.0
+			_say(p.x, p.y - 44.0, "It flew past you!", -14, 1.1, true)
+
 
 func _drop_bomb() -> void:
 	if p.bomb_wait > 0.0:
@@ -941,7 +1088,9 @@ func _step_bombs(dt: float) -> void:
 func _step_extras(dt: float) -> void:
 	for e in extras:
 		e.age += dt
-		if e.kind == "friend":
+		if e.kind == "fog":
+			e.y += ground_speed * 1.1 * dt
+		elif e.kind == "friend":
 			if e.age > e.leave:
 				e.x += e.way * minf(1.0, e.age - e.leave) * 120.0 * dt
 				e.y -= (30.0 if e.way else 34.0) * dt
@@ -983,19 +1132,20 @@ func _drop_parcel() -> void:
 
 
 func _land(c: Parcel) -> void:
+	var kind: Dictionary = CARGO.get(mission.cargo, {"reach": DROP_REACH, "points": 1000, "done": "Supplies delivered +1000", "missed": "Missed"})
 	for k in pockets:
 		var miss := Vector2(k.x - c.x, k.y - c.y).length()
-		if miss < DROP_REACH and not k.fed:
+		if miss < kind.reach and not k.fed:
 			k.fed = true
 			k.seen = true
 			supplied += 1
 			var spot_on := miss < 18.0
-			score += 1500 if spot_on else 1000
+			score += kind.points + (500 if spot_on else 0)
 			sound.emit("good")
-			_say(k.x, k.y - 30.0, "Right on target +1500" if spot_on else "Supplies delivered +1000", -16, 1.5, true)
+			_say(k.x, k.y - 30.0, "Right on target +%d" % (kind.points + 500) if spot_on else kind.done, -16, 1.5, true)
 			return
 	wasted += 1
-	_say(c.x, c.y - 14.0, "Missed", -14, 1.0, true)
+	_say(c.x, c.y - 14.0, kind.missed, -14, 1.0, true)
 
 
 # ---- Gates: something the mission waits for
@@ -1009,8 +1159,12 @@ func _step_gate(dt: float) -> void:
 		return
 	if gate_target and not gate_target.gone:
 		if gate_target.y < height + 40.0:
-			if gate.type == "pocket" and gate_target.fed:
-				gate = {}
+			if gate.type == "pocket" and gate_target.fed or gate.type == "runway" and gate_target.used:
+				if progress()[0] >= mission.supplies_needed:
+					gate = {}
+				else:   # one more is needed, so another comes along
+					gate_target = null
+					gate_wait = 2.5
 			return
 		gate_target.gone = true
 	elif gate_target and gate.type in ["balloon", "bridge"]:   # it was destroyed
@@ -1026,7 +1180,7 @@ func _step_gate(dt: float) -> void:
 			gate.hp = gate_target.hp
 		gate_target = null
 		passes += 1
-		_say(W / 2, height * 0.3, "Circling round for another pass", 0, 1.6, true)
+		_say(W / 2, height * 0.3, "Back for another load" if gate.type == "runway" else "Circling round for another pass", 0, 1.6, true)
 	gate_wait -= dt
 	if gate_wait <= 0.0:
 		_make(gate, 0)
@@ -1055,6 +1209,9 @@ func _make(w: Dictionary, i: int) -> void:
 	if w.type == "pocket":
 		var k := Pocket.new()
 		k.x = w.x
+		if mission.cargo:   # these people are waiting in the open
+			k.seen = true
+			k.shown = 1.0
 		pockets.append(k)
 		if w.get("gate", false):
 			gate_target = k
@@ -1069,6 +1226,22 @@ func _make(w: Dictionary, i: int) -> void:
 		e.way = w.get("way", 0.0)
 		e.size = w.get("size", 1.0)
 		extras.append(e)
+		return
+	if w.type == "fog":
+		var e := Extra.new()
+		e.kind = w.type
+		e.x = w.get("x", 60.0 + (i * 137) % 260)
+		e.y = -130.0
+		e.size = 1.5
+		extras.append(e)
+		return
+	if w.type == "runway":
+		var s := Strip.new()
+		s.runway = true
+		s.x = corridor(s.y) if w.get("x", 0.0) == 0.0 else w.x
+		strips.append(s)
+		if w.get("gate", false):
+			gate_target = s
 		return
 	if w.type == "burst":   # heavy guns far below, whose shells burst among the planes
 		var s := Shell.new()
@@ -1149,6 +1322,12 @@ func _make(w: Dictionary, i: int) -> void:
 		e.y = f.y
 		e.foe = f
 		extras.append(e)
+	if f.type == "tank":
+		f.full = w.secs
+		f.left = w.secs
+	if f.type == "mig":
+		f.y = height + 40.0 + i * 60.0
+		f.ang = 0.0
 	if f.type == "balloon":
 		f.y = -70.0
 	if f.type == "destroyer":
@@ -1157,11 +1336,14 @@ func _make(w: Dictionary, i: int) -> void:
 		f.paired = true
 		f.age = i * PI / 0.9
 	f.x0 = f.x
-	if f.type == "nest" and w.get("squad", true):
+	if f.type in ["nest", "tank"] and w.get("squad", true):
 		var s := Squad.new()
 		var side: float = w.get("side", -34.0 if f.x > 180.0 else 34.0)
 		s.x = f.x + side
 		s.y = f.y + w.below if w.has("below") else 62.0
+		if f.type == "tank":   # it drives straight at them
+			s.x = f.x
+			s.y = f.y + 84.0
 		s.foe = f
 		f.squad = s
 		squads.append(s)
@@ -1181,7 +1363,7 @@ func _toughen(type: String, hp: int) -> int:
 func _move(f: Foe, dt: float) -> void:
 	var ox := f.x
 	var oy := f.y
-	f.age += dt
+	f.age += dt * (level.pace if mission.unarmed else 1.0)
 	f.cool -= dt * mission.pace * level.pace * (1.0 + 0.6 * p.low if f.ground else 1.0)
 	f.flash = maxf(0.0, f.flash - dt)
 	if f.guarded:
@@ -1193,6 +1375,14 @@ func _move(f: Foe, dt: float) -> void:
 		if f.type == "truck":
 			f.y += 16.0 * dt
 			f.x = road(f.y)
+		elif f.type == "tank":
+			_advance(f, dt)
+	elif f.type == "mig":
+		_chase(f, dt)
+		return
+	elif f.type == "transport":   # another plane in line for Berlin, a little slower than you
+		f.y += 48.0 * level.pace * dt
+		f.x = f.x0 + corridor(f.y) - 180.0
 	elif f.type == "ace":
 		_ace(f, dt)
 		return
@@ -1200,7 +1390,7 @@ func _move(f: Foe, dt: float) -> void:
 		f.y += (60.0 if f.y < height * 0.24 else 13.0) * dt
 		f.x = f.x0 + sin(f.age * 0.8) * 42.0
 	elif f.move == "swoop":
-		f.y += 118.0 * dt
+		f.y += 118.0 * dt * (level.pace if mission.unarmed else 1.0)
 		f.x = f.x0 + sin(f.age * 1.9) * 120.0
 	elif f.move == "vee":
 		f.y += 92.0 * dt
@@ -1234,8 +1424,60 @@ func _move(f: Foe, dt: float) -> void:
 	if f.type == "twoseater" and f.hp < f.max_hp * 0.5 and randf() < 0.2:
 		_puff(f.x, f.y, "smoke", 0, -40, 5, 0.5)
 	var reach := height * (0.92 if f.move.begins_with("flank") else 0.62)
-	if f.cool <= 0.0 and f.y > 16.0 and f.y < reach:
+	if f.cool <= 0.0 and f.y > 16.0 and f.y < reach and not (mission.unarmed and not f.ground):
 		_attack(f)
+
+
+## A tank closes in on the troops below it and breaks through when its time runs out.
+func _advance(f: Foe, dt: float) -> void:
+	if f.squad == null or f.y < 0.0 or dead_for > 0.0 or won_for > 0.0:
+		return
+	f.left -= dt
+	if randf() < 0.25:
+		_puff(f.squad.x + 30.0, f.squad.y - 4.0, "marker", 10, -26, 8, 1.3)
+	if f.left > 0.0:
+		return
+	_boom(f.squad.x, f.squad.y, 1.2)
+	f.squad.gone = true
+	f.squad = null
+	broken += 1
+	_say(f.x, f.y + 70.0, "Line broken, %d of %d" % [broken, LOST_LIMIT], -12, 1.7, true)
+	if broken >= LOST_LIMIT:
+		_fail("The line broke in %d places. Go first to the troops whose ring is closest to running out." % LOST_LIMIT)
+
+
+## A MiG slides in behind you and fires while it is lined up. The speed brake sends it past you, where it
+## is a target for a few seconds before it climbs away. wait is 0 on your tail, then counts up from the pass.
+func _chase(f: Foe, dt: float) -> void:
+	var ox := f.x
+	if f.wait > 0.0:
+		f.wait += dt
+		var to := height * 0.24 + f.i * 30.0
+		if f.wait < 6.0:
+			f.y += clampf(to - f.y, -330.0, 60.0) * minf(1.0, dt * 2.6)
+			f.x += (f.x0 + sin(f.wait * 1.3) * 56.0 - f.x) * minf(1.0, dt * 3.0)
+		else:
+			f.y -= 230.0 * dt
+	elif f.age < 13.0:
+		var to := minf(p.y + 165.0 + f.i * 46.0, height - 30.0)
+		f.y += clampf(to - f.y, -120.0, 120.0) * minf(1.0, dt * 2.0)
+		var side := (f.i - 0.5) * 60.0 if f.paired else 0.0
+		f.x += clampf(p.x + side - f.x, -1.0, 1.0) * minf(absf(p.x + side - f.x) * 3.0, 78.0) * dt
+		if f.cool <= 0.0 and f.age > 2.2 and absf(f.x - p.x) < 40.0 and dead_for == 0.0:
+			_bullet(f, atan2(p.y - f.y, p.x - f.x), 165.0)
+			f.cool = 0.75
+	else:   # it gives up and turns for home
+		f.y += 150.0 * dt
+	f.x = clampf(f.x, 20.0, W - 20.0)
+	var lean := clampf((f.x - ox) / dt / 220.0, -0.4, 0.4)
+	f.ang += angle_difference(f.ang, lean if f.age < 13.0 or f.wait > 0.0 else PI) * minf(1.0, dt * 6.0)
+	if f.wait > 6.0 and f.y < -40.0 or f.wait == 0.0 and f.age > 13.0 and f.y > height + 40.0:
+		f.gone = true
+
+
+## Whether a MiG is close enough behind for the speed brake to shake it off
+func tailed() -> bool:
+	return foes.any(func(f: Foe) -> bool: return f.type == "mig" and f.wait == 0.0 and f.y > p.y and f.y < height - 4.0 and f.y - p.y < BRAKE_REACH)
 
 
 ## Fly in, pause while lining up on the player, then drop straight at them.
@@ -1419,6 +1661,9 @@ func _attack(f: Foe) -> void:
 			else:
 				_aim(f, 0.0, 120.0)
 			f.cool = 1.3
+		"tank":
+			_aim(f, 0.0, 112.0)
+			f.cool = 3.2
 		"bunker":
 			for spread: float in [-0.13, 0.13]:
 				_aim(f, spread, 116.0)
@@ -1490,6 +1735,8 @@ func _kill(f: Foe) -> void:
 		balloons += 1
 	if f.type in ["bunker", "bridge"]:
 		targets += 1
+	if f.type == "mig":
+		downed += 1
 	if f.ground and f.type not in ["balloon", "destroyer", "bridge"]:
 		var w := Squad.new()
 		w.wreck = true
@@ -1498,10 +1745,13 @@ func _kill(f: Foe) -> void:
 		squads.append(w)
 	if f.squad:
 		f.squad.free = true
-		freed += 1
+		if f.type == "tank":
+			held += 1
+		else:
+			freed += 1
 		sound.emit("good")
-		_say(f.squad.x, f.squad.y - 16.0, "Squad freed", -16, 1.3, true)
-	if f.type in ["twoseater", "balloon", "destroyer", "bunker"] and (level.drops >= 1.0 or randf() < level.drops):
+		_say(f.squad.x, f.squad.y - 16.0, "The line holds" if f.type == "tank" else "Squad freed", -16, 1.3, true)
+	if (f.type in ["twoseater", "balloon", "destroyer", "bunker"] or f.type == "mig" and downed % 3 == 0) and (level.drops >= 1.0 or randf() < level.drops):
 		var d := Drop.new()
 		d.x = f.x
 		d.y = f.y

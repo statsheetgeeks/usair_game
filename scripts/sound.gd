@@ -36,5 +36,10 @@ func loops(on: bool) -> void:
 		a.stream_paused = not on
 
 
+## Jets whine where propeller planes drone.
+func jet(on: bool) -> void:
+	_players.engine.pitch_scale = 3.4 if on else 1.0
+
+
 func set_on(on: bool) -> void:
 	AudioServer.set_bus_mute(0, not on)

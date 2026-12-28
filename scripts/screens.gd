@@ -121,7 +121,8 @@ func setup(missions: Array[Mission], chapters: Array, tune: Dictionary, sound_on
 	var number := 0
 	for i in missions.size():
 		number = 1 if i == 0 or missions[i].chapter != missions[i - 1].chapter else number + 1
-		var b := _button(_chapters[missions[i].chapter], "%d.  %s" % [number, missions[i].name], chosen.emit.bind(i))
+		var label := missions[i].name if chapters[missions[i].chapter].begins_with("Bonus") else "%d.  %s" % [number, missions[i].name]
+		var b := _button(_chapters[missions[i].chapter], label, chosen.emit.bind(i))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.draw.connect(_draw_medals.bind(b))
 		_picks.append(b)
@@ -190,7 +191,7 @@ func fill_brief(sim: Sim, level: int, open_levels: int, earned: Array) -> void:
 		_levels[i].set_pressed_no_signal(i == level)
 		_levels[i].accessibility_name = Sim.LEVELS[i].name + (", locked" if i >= open_levels else "")
 		_levels[i].queue_redraw()
-	_level_note.text = LEVEL_NOTES[level]
+	_level_note.text = m.level_notes[level] if m.level_notes else LEVEL_NOTES[level]
 	if open_levels < Sim.LEVELS.size():
 		_level_note.text += " Finish on %s to unlock %s." % [Sim.LEVELS[open_levels - 1].name, Sim.LEVELS[open_levels].name]
 
@@ -215,7 +216,7 @@ func show_chapter(c: int) -> void:
 	_chapter = c
 	for i in _chapters.size():
 		_chapters[i].visible = i == c
-	_chapter_label.text = "Chapter %d\n%s" % [c + 1, _chapter_names[c]]
+	_chapter_label.text = _chapter_names[c]
 	_back.disabled = c == 0
 	_forward.disabled = c == _chapters.size() - 1
 
@@ -291,6 +292,7 @@ func fill_lost(sim: Sim, blame: String) -> void:
 	if sim.failed != "":
 		_lost_why.text = sim.failed
 	_lost_title.text = "Shot down" if sim.failed == "" else "Mission failed"
+	_lost_help.visible = not sim.mission.unarmed or sim.mission.pace > 1.0
 	_lost_help.text = "Enemy bullets will be a little slower next time." if sim.tries <= 2 else "Enemy bullets will stay slower until you finish."
 	_again.text = "Fly again from the checkpoint" if sim.checkpoint > 0 else "Fly again"
 
@@ -511,6 +513,7 @@ func _build_closing() -> void:
 		_text(page, part).add_theme_color_override("font_color", Color.WHITE)
 	_text(page, CLOSING.note)
 	_button(page, "Visit the museum online", OS.shell_open.bind(CLOSING.link), true)
+	_button(page, "Next mission", next.emit)
 	_button(page, "All missions", menu.emit, true)
 
 
