@@ -69,6 +69,7 @@ func _draw() -> void:
 	_draw_pockets(now)
 	_draw_danger()
 	_draw_homes()
+	_draw_grid()
 	_draw_beams()
 	_draw_timers(now)
 	_draw_baits()
@@ -96,6 +97,7 @@ func _draw() -> void:
 	_draw_chaff()
 	_draw_foes()
 	_draw_wingman(now)
+	_draw_drones()
 	_draw_fog(now)
 	_draw_tails(now)
 	_draw_night()
@@ -116,6 +118,7 @@ func _draw() -> void:
 	_draw_turrets()
 	_draw_sights()
 	_draw_tanker()
+	_draw_call(now)
 	_draw_cargo_mark()
 	_draw_frame()
 	_draw_radar_bar()
@@ -227,13 +230,69 @@ func _draw_homes() -> void:
 			draw_arc(Vector2(e.x, e.y), 45.0, 0, TAU, 48, Color("5aa9ff"), 2.5, true)
 
 
+## The map grid over the ground, with a name in the corner of every square
+func _draw_grid() -> void:
+	if not sim.mission.grid or title:
+		return
+	_plain()
+	var c := Sim.CELL
+	var line := Color(1, 1, 1, 0.38)
+	for i in range(1, 4):
+		draw_line(Vector2(i * c, -20), Vector2(i * c, sim.height + 20), line, 1.5)
+	var y := fposmod(sim.scroll, c) - c
+	while y < sim.height + 20.0:
+		draw_line(Vector2(-14, y), Vector2(W + 14, y), line, 1.5)
+		for i in 4:
+			_text(sim.square(i * c + 10.0, y + c * 0.5), i * c + 21.0, y + 19.0, 15, 0.85)
+		y += c
+	for e in sim.extras:
+		if e.kind == "riders":
+			for q: Vector2 in [Vector2(-18, 8), Vector2(0, -12), Vector2(18, 10)]:
+				_put("rider", e.x + q.x, e.y + q.y)
+			_plain()
+			draw_arc(Vector2(e.x, e.y), 38.0, 0, TAU, 48, Color("5aa9ff"), 2.5, true)
+
+
+## What the ground team asks for, how long they can hold, and the target once it is confirmed
+func _draw_call(now: float) -> void:
+	if not sim.mission.grid or title or sim.dead_for > 0.0 or sim.won_for > 0.0:
+		return
+	_plain()
+	var goal := sim.called()
+	var box := Rect2(96, 62, 168, 46)
+	draw_rect(box, Color("14283c", 0.92))
+	draw_rect(box, Color(1, 1, 1, 0.5), false, 1.5)
+	if goal == null:
+		_text("Stand by", 180.0, 91.0, 20, 1.0)
+		return
+	var sure := goal.known >= 1.0
+	_text(("Cleared: %s" if sure else "Target: %s") % sim.square(goal.x, goal.y), 180.0, 87.0, 22, 1.0)
+	var k := clampf(goal.left / goal.full, 0.0, 1.0)
+	var col := RED if k < 0.3 else Color("ffd257") if k < 0.6 else Color("9fe07a")
+	draw_rect(Rect2(108, 96, 144, 5), Color(1, 1, 1, 0.2))
+	draw_rect(Rect2(108, 96, 144 * k, 5), col if k > 0.3 or fmod(now * 4.0, 1.0) < 0.6 else Color.WHITE)
+	if sure:
+		draw_arc(Vector2(goal.x, goal.y), 41.0, 0, TAU, 48, Color("9fe07a"), 4.0, true)
+
+
+func _draw_drones() -> void:
+	if title:
+		return
+	for d in sim.fleet:
+		_shadow("drone", d.x, d.y, d.ang, 0.9, Color(0.063, 0.094, 0.059, 0.28))
+		if d.mark:
+			_plain()
+			draw_dashed_line(Vector2(d.x, d.y), Vector2(d.mark.x, d.mark.y), Color("5aa9ff", 0.7), 2.0, 8.0)
+		_put("drone", d.x, d.y, d.ang, 1.0, 1.0, Color.WHITE if d.wait <= 0.0 or d.mark else Color(0.75, 0.75, 0.75))
+
+
 ## The time left before a launcher or an enemy tank fires
 func _draw_timers(now: float) -> void:
 	if title:
 		return
 	_plain()
 	for f in sim.foes:
-		if f.type in ["scud", "t72", "spg"] and f.y > 0.0:
+		if f.type in ["scud", "t72", "spg", "technical"] and f.y > 0.0:
 			var k := clampf(f.left / f.full, 0.0, 1.0)
 			var col := RED if k < 0.3 else Color("ffd257") if k < 0.6 else Color("9fe07a")
 			draw_arc(Vector2(f.x, f.y), 44.0, 0, TAU, 48, Color(0.05, 0.1, 0.15, 0.35), 6.0, true)
@@ -627,6 +686,9 @@ func _draw_guns() -> void:
 			_put("destroyer", f.x, f.y)
 			_flash(f, 0.0, 1.0, 0.5)
 		elif f.ground and f.type not in ["balloon", "bridge"]:
+			if sim.mission.share and f.type != "command" and f.known < 1.0 and not title:
+				_draw_contact(f)
+				continue
 			_put(f.type, f.x, f.y)
 			if f.type == "radar":
 				_put("radar_gun", f.x, f.y, f.look + PI / 2.0)

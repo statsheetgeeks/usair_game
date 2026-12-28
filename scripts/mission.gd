@@ -62,6 +62,9 @@ var orbit := false                     ## the plane circles an airfield, and its
 var stealth := false                   ## radar only sees the plane in a beam, or while its bomb doors are open
 var identify := false                  ## some planes ahead are friends. No guns, and missiles only after a look
 var night_view := false                ## the ground is dark except where the night camera points
+var grid := false                      ## a map grid lies over the ground, and a ground team calls out squares to hit
+var share := false                     ## keeping a threat in the circle marks it, and a friendly plane then fires at it
+var drones := 0                        ## the extra button sends one of these at the nearest danger on the ground
 var bomb_wait := 1.5                   ## seconds before the next bomb is ready
 var level_notes: Array[String] = []    ## what each difficulty changes, if it isn't the usual
 var won_text := ""
@@ -78,6 +81,12 @@ func count(type: String) -> int:
 func friendly_fire() -> Array[String]:
 	if identify:
 		return ["New rule: check before you fire", "Some of the planes ahead are on your side, and your missiles can hit them. Shoot down two friends and the mission fails."]
+	if grid:
+		return ["New rule: confirm before you drop", "Your own team is close to the target. No bomb leaves the plane until they confirm the square."]
+	if share:
+		return ["No guns on this flight", "Your plane finds and marks threats, and the strike planes fire. Your bombs are for the command posts."]
+	if drones > 0:
+		return ["No guns on this flight", "Your drones do the shooting. Stay out of sight and send them ahead."]
 	if count("homes") > 0:
 		return ["New rule: protect the homes", "Your bombs can hit people's homes. Three bombs that do, and the mission fails."]
 	if unarmed and bombs:
