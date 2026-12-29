@@ -41,7 +41,8 @@ func wait() -> int:
 	return ceili(REFILL - (clock.call() - since))
 
 
-## One line for the player, such as "3 of 5 lives. Next one in 12:05."
+## One line for the player, such as "3 lives. Next in 12:05"
 func text() -> String:
-	var left := "No lives left." if count == 0 else "%d of %d lives." % [count, MOST]
-	return left if count == MOST else left + " Next one in %d:%02d." % [wait() / 60, wait() % 60]
+	if count == MOST:
+		return "%d lives" % count
+	return "%s. Next in %d:%02d" % ["No lives" if count == 0 else "1 life" if count == 1 else "%d lives" % count, wait() / 60, wait() % 60]

@@ -17,7 +17,9 @@ signal _closed
 
 var test_ads := ""               ## tests set this instead of using real ads: "watch", "skip" or "none"
 var shown: Array[String] = []    ## the ads shown while testing
-var _on := false
+var note := "starting"         ## how the ads are doing, for the testing buttons
+var _begun := false
+var _on := false                 ## Google's ad software has started, and ads can be loaded
 var _ads := {}                   ## the loaded ad of each kind
 var _loaded := {}                ## when it was loaded
 var _asked := {}                 ## when one was last asked for, while waiting for it
@@ -28,8 +30,13 @@ var _held: Array = []            ## keeps the listeners alive until the ad close
 func _ready() -> void:
 	if Engine.has_singleton("PoingGodotAdMobConsentInformation"):
 		_ask_consent()
+		# Testing goes on without an answer, in case none comes
+		if TESTING:
+			get_tree().create_timer(8.0).timeout.connect(_start)
 	elif OS.has_feature("editor") and DisplayServer.get_name() != "headless":
 		_start()   # the add-on draws pretend ads in the editor
+	else:
+		note = "not part of this copy of the game"
 
 
 ## Europe's privacy rules: Google's own page asks first, where it is needed.
@@ -51,14 +58,22 @@ func _start_if_allowed() -> void:
 		_start()
 
 
+## Nothing else may be asked of Google's software until it says it has started, or it fails.
 func _start() -> void:
-	if _on:
+	if _begun:
 		return
+	_begun = true
+	var heard := OnInitializationCompleteListener.new()
+	heard.on_initialization_complete = func(_status: InitializationStatus) -> void: _started()
+	MobileAds.initialize(heard)
+
+
+func _started() -> void:
 	var rules := RequestConfiguration.new()
 	rules.max_ad_content_rating = RequestConfiguration.MAX_AD_CONTENT_RATING_T
 	MobileAds.set_request_configuration(rules)
-	MobileAds.initialize()
 	_on = true
+	note = "loading"
 	fetch()
 
 
@@ -76,12 +91,18 @@ func _load(kind: String) -> void:
 	var got := func(ad: Object) -> void:
 		_ads[kind] = ad
 		_loaded[kind] = _now()
+		note = "ready" if _ads.size() == UNITS.size() else "loading"
+	var missed := func(why: LoadAdError) -> void:
+		note = "none came (%s)" % (why.message.left(60) if why else "no reason given")
+		print("The %s ad didn't load: %s" % [kind, why.message if why else ""])
 	if kind == "break":
 		var heard := InterstitialAdLoadCallback.new()
+		heard.on_ad_failed_to_load = missed
 		heard.on_ad_loaded = got
 		InterstitialAdLoader.new().load(UNITS[kind], AdRequest.new(), heard)
 	else:
 		var heard := RewardedAdLoadCallback.new()
+		heard.on_ad_failed_to_load = missed
 		heard.on_ad_loaded = got
 		RewardedAdLoader.new().load(UNITS[kind], AdRequest.new(), heard)
 
@@ -108,11 +129,14 @@ func play(kind: String) -> bool:
 	var ad: Object = _ads[kind]
 	_ads.erase(kind)
 	_asked.erase(kind)
+	note = "loading"
 	_earned = false
 	# The game may hear about the reward just after the ad closes, so closing waits a moment
 	var watch := FullScreenContentCallback.new()
 	watch.on_ad_dismissed_full_screen_content = func() -> void: _close.call_deferred()
-	watch.on_ad_failed_to_show_full_screen_content = func(_e: AdError) -> void: _close.call_deferred()
+	watch.on_ad_failed_to_show_full_screen_content = func(why: AdError) -> void:
+		print("The %s ad didn't show: %s" % [kind, why.message if why else ""])
+		_close.call_deferred()
 	ad.full_screen_content_callback = watch
 	var quiet := AudioServer.is_bus_mute(0)
 	AudioServer.set_bus_mute(0, true)

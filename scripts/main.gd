@@ -125,6 +125,11 @@ func _ready() -> void:
 		_save()
 		_refresh())
 	screens.second_chance.connect(_on_second_chance)
+	screens.test_ad.connect(func(kind: String) -> void:
+		if not _busy:
+			_busy = true
+			await ads.play(kind)
+			_busy = false)
 	screens.replay.connect(_on_replay)
 	screens.level_chosen.connect(_on_level_chosen)
 	screens.fly.connect(_on_fly)
@@ -214,14 +219,16 @@ func _show_lives() -> void:
 	lives.refill()
 	var text := lives.text()
 	if endless and OS.is_debug_build():
-		text = "Testing: lives never run out."
-	elif not Lives.used_on(sim.level):
-		text = "%s doesn't use lives." % sim.level.name
-	screens.show_lives(text, may_fly(), ads.ready_for("reward"))
+		text = "Testing: endless lives"
+	elif state != State.TITLE and not Lives.used_on(sim.level):
+		text = "Not used on " + sim.level.name
+	screens.show_lives(lives.count, text, may_fly(), ads.ready_for("reward"))
+	if state == State.PROGRESS and OS.is_debug_build():
+		screens.show_ads(ads.note, ads.ready_for("break"), ads.ready_for("reward"))
 
 
 func _physics_process(_dt: float) -> void:
-	if state in [State.BRIEF, State.LOST]:
+	if state in [State.TITLE, State.PROGRESS, State.BRIEF, State.LOST]:
 		_show_lives()
 	if state == State.PLAY:
 		sim.steer = _keys()

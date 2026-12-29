@@ -20,6 +20,7 @@ signal home
 signal testing_toggled
 signal endless_toggled
 signal second_chance
+signal test_ad(kind: String)
 
 const NAVY := Color("14314f")
 const RED := Color("c8322b")
@@ -68,7 +69,10 @@ var _rows: Array[Control] = []     ## one line for each mission on the progress 
 var _total: Label
 var _testing: Button
 var _endless: Button
-var _lives: Array[Label] = []       ## the line about lives on the Mission Objective page and after a loss
+var _lives: Array[Label] = []       ## the line about lives on the title page, the Mission Objective page and after a loss
+var _planes: Array[Control] = []   ## the five small planes beside it
+var _ad_state: Label
+var _ad_tests: Array[Button] = []
 var _chance: Button
 var _chance_offered := false
 var _again_text := ""
@@ -334,14 +338,27 @@ func hint(text: String) -> void:
 
 
 ## Keep the line about lives up to date. Without a life, the button to fly offers an ad for one instead.
-func show_lives(text: String, may_fly: bool, ad: bool) -> void:
+func show_lives(count: int, text: String, may_fly: bool, ad: bool) -> void:
+	for p in _planes:
+		if p.get_meta("count", -1) != count:
+			p.set_meta("count", count)
+			p.queue_redraw()
 	for l in _lives:
 		l.text = text
-	_fly.text = "Fly" if may_fly else "Watch an ad for a life" if ad else "No lives left"
-	_again.text = _again_text if may_fly else "Watch an ad for a life" if ad else "No lives left"
+	_fly.text = "Fly" if may_fly else "Watch an ad for a life" if ad else "No ad ready yet"
+	_again.text = _again_text if may_fly else "Watch an ad for a life" if ad else "No ad for a life ready yet"
 	for b: Button in [_fly, _again]:
 		b.disabled = not may_fly and not ad
-	_chance.visible = _chance_offered and ad
+	_chance.visible = _chance_offered
+	_chance.disabled = not ad
+	_chance.text = "Watch an ad to keep flying from here" if ad else "Keep flying from here: no ad ready yet"
+
+
+## The line and buttons on the progress page that show whether ads work, only in copies for testing
+func show_ads(note: String, chapter: bool, reward: bool) -> void:
+	_ad_state.text = "For testing. Ads: " + note
+	_ad_tests[0].disabled = not chapter
+	_ad_tests[1].disabled = not reward
 
 
 ## chance is whether the player may watch an ad to keep flying from here.
@@ -495,6 +512,8 @@ func _build_title() -> void:
 	_play_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_play_note.add_theme_font_override("font", _bold)
 	_play_note.add_theme_color_override("font_color", NAVY)
+	_lives.append(_lives_line(v))
+	_lives[0].add_theme_color_override("font_color", NAVY)
 	var pair := HBoxContainer.new()
 	pair.add_theme_constant_override("separation", 10)
 	v.add_child(pair)
@@ -576,8 +595,16 @@ func _build_progress(missions: Array[Mission]) -> void:
 	# Only copies of the game made for testing have this. The Play Store version won't.
 	var tests := HBoxContainer.new()
 	tests.add_theme_constant_override("separation", 10)
-	tests.visible = OS.is_debug_build()
+	_ad_state = _text(page, "")
+	_ad_state.add_theme_font_size_override("font_size", 15)
+	var trial := HBoxContainer.new()
+	trial.add_theme_constant_override("separation", 10)
+	page.add_child(trial)
+	_ad_tests = [_button(trial, "Play chapter ad", test_ad.emit.bind("break"), true),
+		_button(trial, "Play reward ad", test_ad.emit.bind("reward"), true)]
 	page.add_child(tests)
+	for part: Control in [_ad_state, trial, tests]:
+		part.visible = OS.is_debug_build()
 	_testing = _button(tests, "", testing_toggled.emit, true)
 	_endless = _button(tests, "", endless_toggled.emit, true)
 	_button(page, "Back", home.emit, true)
@@ -694,9 +721,24 @@ func _build_brief() -> void:
 
 
 func _lives_line(to: Container) -> Label:
-	var l := _text(to, "")
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER if to == _panels.title.get_child(0) else BoxContainer.ALIGNMENT_BEGIN
+	row.add_theme_constant_override("separation", 8)
+	to.add_child(row)
+	var planes := Control.new()
+	planes.custom_minimum_size = Vector2(Lives.MOST * 23.0, 24)
+	var picture: Texture2D = load("res://art/sprites/player.png")
+	var tall := Vector2(23, 23) * picture.get_size() / maxf(picture.get_width(), picture.get_height())
+	planes.draw.connect(func() -> void:
+		for i in Lives.MOST:
+			var here := Rect2(Vector2(11.5 + i * 23.0, 12) - tall / 2.0, tall)
+			planes.draw_texture_rect(picture, here, false, Color.WHITE if i < planes.get_meta("count", 0) else Color(0.1, 0.16, 0.24, 0.55)))
+	row.add_child(planes)
+	_planes.append(planes)
+	var l := Label.new()
 	l.add_theme_font_override("font", _bold)
 	l.add_theme_color_override("font_color", Color.WHITE)
+	row.add_child(l)
 	return l
 
 

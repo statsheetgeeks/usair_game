@@ -51,13 +51,13 @@ func _run() -> void:
 	lives.lose()
 	_now += 14 * 60
 	lives.refill()
-	_is("lives after 14 minutes", [lives.count, lives.text()], [3, "3 of 5 lives. Next one in 1:00."])
+	_is("lives after 14 minutes", [lives.count, lives.text()], [3, "3 lives. Next in 1:00"])
 	_now += 60
 	lives.refill()
 	_is("lives after 15 minutes", [lives.count, lives.wait()], [4, 900])
 	_now += 86400
 	lives.refill()
-	_is("lives after a day", [lives.count, lives.text()], [5, "5 of 5 lives."])
+	_is("lives after a day", [lives.count, lives.text()], [5, "5 lives"])
 	lives.lose()
 	_now -= 86400
 	_is("turning the clock back never makes the wait longer", [(func() -> int: lives.refill(); return lives.count).call(), lives.wait()], [4, 900])
@@ -115,7 +115,7 @@ func _run() -> void:
 	_is("closing the ad early gives nothing", [lives.count, game.state], [0, game.State.LOST])
 	game.ads.test_ads = "none"
 	game._show_lives()
-	_is("no ad to offer", [game.screens._again.disabled, game.screens._again.text], [true, "No lives left"])
+	_is("no ad to offer", [game.screens._again.disabled, game.screens._again.text], [true, "No ad for a life ready yet"])
 	game.ads.test_ads = "watch"
 	game.screens.again.emit()
 	await _settle()

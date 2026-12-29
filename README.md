@@ -210,6 +210,8 @@ To check that missions unlock in order and that Play and Next lead to the right 
 godot --headless --path . --script res://tests/check_progress.gd
 ```
 
+To check ads on a phone, open the **Progress** page. Copies made for testing show whether ads have loaded there, with a button to play each kind.
+
 To check lives, the second chance and where ads play:
 
 ```
