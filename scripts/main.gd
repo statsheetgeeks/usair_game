@@ -36,6 +36,9 @@ const MISSIONS := [
 	"res://missions/31_syria.gd",
 	"res://missions/32_quiet_way_home.gd",
 	"res://missions/33_open_sky.gd",
+	"res://missions/34_break_the_siege.gd",
+	"res://missions/35_two_bases.gd",
+	"res://missions/36_the_giant.gd",
 ]
 const CLOSING_AFTER := "res://missions/11_leyte.gd"
 const CHAPTERS := ["Chapter 1\nWorld War I, 1918", "Chapter 2\nWorld War II, 1941 to 1942", "Chapter 3\nWorld War II, 1943 to 1945",
@@ -178,6 +181,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_push_stick(event.position)
 	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_P, KEY_ESCAPE]:
 		_toggle_pause()
+	elif event is InputEventKey and event.pressed and event.physical_keycode == KEY_E and state == State.PLAY and sim.mission.rules == "bases":
+		sim.call("strike")
 	elif event is InputEventKey and not event.echo and event.physical_keycode == KEY_SPACE and state == State.PLAY:
 		sim.press(event.pressed)
 		screens.press_action(event.pressed)
@@ -208,6 +213,9 @@ func _touch(finger: int, at: Vector2) -> void:
 ## starts wherever the thumb comes down.
 func _put_thumb(finger: int, at: Vector2) -> void:
 	at -= view.position
+	if sim.mission.rules == "bases" and sim.call("ready_to_strike") and at.distance_to(view.strike_spot()) < 46.0:
+		sim.call("strike")
+		return
 	if at.x < Sim.W / 2:
 		if _finger == -1:
 			_finger = finger

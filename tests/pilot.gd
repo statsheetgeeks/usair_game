@@ -69,6 +69,16 @@ static func plan(sim: Sim, ticks: int) -> Vector2:
 ## On an open map: go to the nearest crew, circle it, and point the nose at the closest enemy.
 static func roam(s: OpenSim) -> void:
 	var here := Vector2(s.p.x, s.p.y)
+	match s.mission.rules:
+		"siege":
+			_attack(s, here)
+			return
+		"bases":
+			_two_bases(s, here)
+			return
+		"giant":
+			_circle(s, here)
+			return
 	var crew: OpenSim.Crew = null
 	for k in s.crews:
 		if not k.fed and (crew == null or here.distance_to(Vector2(k.x, k.y)) < here.distance_to(Vector2(crew.x, crew.y))):
@@ -84,6 +94,114 @@ static func roam(s: OpenSim) -> void:
 	s.stick = Vector2.ZERO
 	if mark and here.distance_to(Vector2(mark.x, mark.y)) < 420.0:
 		s.stick = (Vector2(mark.x, mark.y) - here).normalized()
+
+
+## Turn toward the closest enemy, but keep firing at the target unless something flies within 170 of the plane.
+static func _face(s: OpenSim, here: Vector2, target: Vector2, reach := 430.0) -> void:
+	var mark := target
+	var best := 170.0
+	for f in s.foes:
+		var d := here.distance_to(Vector2(f.x, f.y))
+		if not f.ground and d < best:
+			best = d
+			mark = Vector2(f.x, f.y)
+	s.stick = (mark - here).normalized() if here.distance_to(mark) < reach else Vector2.ZERO
+
+
+static func _nearest(s: OpenSim, here: Vector2, type: String) -> Sim.Foe:
+	var best: Sim.Foe = null
+	for f in s.foes:
+		if f.type == type and (best == null or here.distance_to(Vector2(f.x, f.y)) < here.distance_to(Vector2(best.x, best.y))):
+			best = f
+	return best
+
+
+static func _seen(s: OpenSim, a: Vector2, b: Vector2) -> bool:
+	for i in 20:
+		if s._in_tower(a.lerp(b, i / 20.0)):
+			return false
+	return true
+
+
+## Move toward a place, around any tower in the way.
+static func _go(s: OpenSim, here: Vector2, to: Vector2) -> void:
+	var way := (to - here).limit_length(40.0) / 40.0
+	for turn: float in [0.0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8]:
+		var next := here + way.rotated(turn).normalized() * 62.0
+		if way.length() < 0.3 or s._clear_of(next, 22.0) == next:
+			s.move = way.rotated(turn)
+			return
+	s.move = way
+
+
+## Strongholds: get a clear shot, and put a tower between the plane and a machine about to charge.
+static func _attack(s: OpenSim, here: Vector2) -> void:
+	var fort := _nearest(s, here, "fort")
+	if fort == null:
+		s.move = Vector2.ZERO
+		return
+	var at := Vector2(fort.x, fort.y)
+	_face(s, here, at)
+	for f in s.foes:
+		if f.type == "lancer" and f.volleys in [1, 2]:
+			var t: Rect2 = s.towers[0]
+			for o in s.towers:
+				if here.distance_to(o.get_center()) < here.distance_to(t.get_center()):
+					t = o
+			_go(s, here, t.get_center() + (t.get_center() - Vector2(f.x, f.y)).normalized() * 105.0)
+			return
+	if here.distance_to(at) > 250.0 or not _seen(s, here, at):
+		_go(s, here, at)
+	else:
+		_go(s, here, at + (here - at).rotated(0.4).normalized() * 190.0)
+
+
+## Go home when the base is being worn down, and attack the rest of the time.
+static func _two_bases(s: Variant, here: Vector2) -> void:
+	var home: Vector2 = s.mission.home
+	var threats: int = s.foes.filter(func(f: Sim.Foe) -> bool: return not f.ground and home.distance_to(Vector2(f.x, f.y)) < 420.0).size()
+	if s.ready_to_strike() and (s.at_home() or threats >= 2):
+		s.strike()
+	var goal := _nearest(s, here, "turret")
+	if goal == null:
+		goal = _nearest(s, here, "core")
+	if goal == null:
+		s.move = Vector2.ZERO
+		return
+	if threats >= 2 and (s.station < s.STATION_HP * 0.75 or here.distance_to(home) < 700.0):
+		var foe: Sim.Foe = null
+		for f: Sim.Foe in s.foes:
+			if not f.ground and (foe == null or home.distance_to(Vector2(f.x, f.y)) < home.distance_to(Vector2(foe.x, foe.y))):
+				foe = f
+		var at := Vector2(foe.x, foe.y)
+		s.stick = (at - here).normalized() if here.distance_to(at) < 430.0 else Vector2.ZERO
+		_go(s, here, at + (here - at).normalized() * 120.0)
+		return
+	var to := Vector2(goal.x, goal.y)
+	_face(s, here, to)
+	_go(s, here, to + (here - to).rotated(0.3).normalized() * 230.0)
+
+
+## Fly around the Giant to the closest engine, and always ahead of the beam.
+static func _circle(s: Variant, here: Vector2) -> void:
+	var goal := _nearest(s, here, "engine")
+	if goal == null:
+		goal = _nearest(s, here, "heart")
+	if goal == null:
+		s.move = Vector2.ZERO
+		return
+	var to := Vector2(goal.x, goal.y)
+	_face(s, here, to)
+	var off: Vector2 = here - s.at
+	var want: Vector2
+	if s.beam_left > 0.0:
+		want = s.at + off.normalized().rotated(0.5 * s.beam_way) * 285.0
+	elif goal.type == "heart":
+		want = to + off.rotated(0.4).normalized() * 200.0
+	else:
+		var turn := clampf(angle_difference(off.angle(), (to - s.at).angle()), -0.5, 0.5)
+		want = s.at + off.normalized().rotated(turn) * 290.0
+	_go(s, here, want)
 
 
 ## Cut across the path of a guided missile that is close.

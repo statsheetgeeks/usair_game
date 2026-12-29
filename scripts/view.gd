@@ -222,14 +222,26 @@ func _draw_open(s: OpenSim, now: float) -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(1, 1, 1, 0.6), false, 3.0)
 	for k in s.crews:
 		_draw_open_crew(s, k, now)
+	for w in s.squads:
+		if w.wreck and s.mission.rules != "giant":
+			_put("wreck", w.x, w.y, 0.0, 1.6, 1.6)
+	match s.mission.rules:
+		"bases": _draw_home(s, now)
+		"giant": _draw_giant(s, now)
+	for f in s.foes:
+		if f.ground:
+			_draw_base_part(s, f, now)
 	var dark := Color(0.05, 0.1, 0.12, 0.28)
 	for f in s.foes:
-		_shadow(f.type, f.x, f.y, f.ang, 0.9, dark)
+		if not f.ground:
+			_shadow(f.type, f.x, f.y, f.ang, 0.9, dark)
 	if s.dead_for == 0.0:
 		_shadow(s.mission.plane, s.p.x, s.p.y, s.p.aim, 1.0, dark, s.mission.altitude)
 	for d in s.drops:
 		_put(d.kind, d.x, d.y, sin(d.age * 3.0) * 0.15, 1.1, 1.1)
 	for f in s.foes:
+		if f.ground:
+			continue
 		if f.type == "lancer" and f.volleys == 1:
 			_plain()
 			var from := Vector2(f.x, f.y)
@@ -247,6 +259,11 @@ func _draw_open(s: OpenSim, now: float) -> void:
 	s.p.bank = 0.0
 	_draw_open_player(s, bank)
 	s.p.bank = bank
+	if s.mission.rules == "giant":
+		_draw_giant_beam(s, now)
+	_draw_towers(s, cam)
+	if s.mission.rules == "bases":
+		_draw_strikes(s)
 	_plain()
 	for e in s.fx:
 		if e.kind != "text":
@@ -264,8 +281,12 @@ func _draw_open(s: OpenSim, now: float) -> void:
 			_draw_fx(e)
 			e.x = there.x
 			e.y = there.y
+	if s.mission.rules == "bases":
+		_draw_base_bars(s)
 	_draw_arrows(s, cam, now)
 	_draw_thumbs(s)
+	if s.mission.rules == "bases":
+		_draw_strike_button(s, now)
 	_draw_sides()
 
 
@@ -317,10 +338,11 @@ func _draw_open_crew(s: OpenSim, k: OpenSim.Crew, now: float) -> void:
 
 
 ## Yellow arrows at the edge of the screen point to the crews, and small red ones to enemies close by.
-func _draw_arrows(s: OpenSim, cam: Vector2, now: float) -> void:
+func _draw_arrows(s: Variant, cam: Vector2, now: float) -> void:
 	if s.dead_for > 0.0 or s.won_for > 0.0:
 		return
-	var area := Rect2(26, bar_y + 92.0, W - 52.0, s.height - bar_y - 256.0)   # below the hints, above the thumbs
+	var low := 32.0 if s.mission.rules == "bases" else 0.0
+	var area := Rect2(26, bar_y + 92.0 + low, W - 52.0, s.height - bar_y - 256.0 - low)   # below the hints, above the thumbs
 	var middle := area.get_center()
 	var point := func(at: Vector2, size: float, col: Color) -> void:
 		var to := at - cam - middle
@@ -335,11 +357,172 @@ func _draw_arrows(s: OpenSim, cam: Vector2, now: float) -> void:
 		shape.append(shape[0])
 		draw_polyline(shape, Color("14283c"), 2.0, true)
 	for f in s.foes:
-		if Vector2(f.x, f.y).distance_to(Vector2(s.p.x, s.p.y)) < 620.0:
+		if f.ground:
+			if f.type != "engine" and not (f.type == "core" and s.shielded()):
+				point.call(Vector2(f.x, f.y), 22.0, Color("ffd257"))
+		elif Vector2(f.x, f.y).distance_to(Vector2(s.p.x, s.p.y)) < 620.0:
 			point.call(Vector2(f.x, f.y), 11.0, RED)
+	if s.mission.home != Vector2.ZERO:
+		point.call(s.mission.home, 24.0 if s.alarm > 0.0 else 19.0, RED if s.alarm > 0.0 and fmod(now, 0.4) < 0.25 else Color("6fb7ff"))
 	for k in s.crews:
 		if not k.fed:
 			point.call(Vector2(k.x, k.y), 22.0 + 2.0 * sin(now * 5.0), Color("ffd257"))
+
+
+## A gun, a stronghold, an engine or a core. It glows before it fires.
+func _draw_base_part(s: Variant, f: Sim.Foe, now: float) -> void:
+	var here := Vector2(f.x, f.y)
+	_put(f.type, f.x, f.y, f.ang if f.type == "engine" else 0.0)
+	_flash(f, f.ang if f.type == "engine" else 0.0, 1.0, 0.6)
+	if f.type == "fort":
+		_put("fort_gun", f.x, f.y, f.look)
+	elif f.type == "turret":
+		_put("fort_gun", f.x, f.y, f.look, 0.72, 0.72)
+	_plain()
+	if f.known > 0.0:
+		var tip := here + (Vector2.UP.rotated(f.look) * f.r * 0.8 if f.type in ["fort", "turret"] else Vector2.ZERO)
+		draw_circle(tip, 7.0 + 9.0 * f.known, Color(1.0, 0.75, 0.3, 0.75 * f.known), true, -1, true)
+		draw_arc(here, f.r + 12.0, 0, TAU * f.known, 48, Color("ff8a3a"), 4.0, true)
+	if f.type == "core" and s.shielded():
+		draw_circle(here, 74.0, Color(0.6, 0.5, 1.0, 0.2), true, -1, true)
+		draw_arc(here, 74.0, 0, TAU, 64, Color(0.78, 0.7, 1.0, 0.75 + 0.2 * sin(now * 4.0)), 3.0, true)
+	elif f.hp < f.max_hp:
+		draw_style_box(_bar_back, Rect2(f.x - 32, f.y + f.r + 14, 64, 8))
+		draw_style_box(_bar, Rect2(f.x - 30, f.y + f.r + 16, maxf(4.0, 60.0 * f.hp / f.max_hp), 4))
+
+
+## Towers rise toward you, so their roofs lean away from the middle of the screen.
+func _draw_towers(s: OpenSim, cam: Vector2) -> void:
+	_plain()
+	var middle := cam + Vector2(W / 2.0, s.height * 0.44)
+	for i in s.towers.size():
+		var t := s.towers[i]
+		if not t.grow(90.0).intersects(Rect2(cam, Vector2(W, s.height))):
+			continue
+		var lean := ((t.get_center() - middle) * 0.13).limit_length(46.0)
+		var roof := Rect2(t.position + lean - t.size * 0.03, t.size * 1.06)
+		draw_colored_polygon(PackedVector2Array([Vector2(t.end.x, t.position.y), t.end, Vector2(t.position.x, t.end.y), Vector2(t.position.x + 26.0, t.end.y + 40.0), t.end + Vector2(26, 40), Vector2(t.end.x + 26.0, t.position.y + 40.0)]), Color(0.05, 0.08, 0.13, 0.3))
+		var wall: Color = [Color("5f7488"), Color("8a6a58"), Color("6d7f78"), Color("76708a")][i % 4]
+		var a := [t.position, Vector2(t.end.x, t.position.y), t.end, Vector2(t.position.x, t.end.y)]
+		var b := [roof.position, Vector2(roof.end.x, roof.position.y), roof.end, Vector2(roof.position.x, roof.end.y)]
+		for k in 4:
+			var n := (k + 1) % 4
+			var out := Vector2([0, 1, 0, -1][k], [-1, 0, 1, 0][k])
+			if out.dot(lean) >= -0.5:   # this side faces away
+				continue
+			var tone := wall.darkened(0.12 if k in [0, 3] else 0.38)
+			draw_colored_polygon(PackedVector2Array([a[k], a[n], b[n], b[k]]), tone)
+			for row in 4:
+				var q := (row + 0.6) / 4.4
+				draw_line(a[k].lerp(b[k], q).lerp(a[n].lerp(b[n], q), 0.06), a[n].lerp(b[n], q).lerp(a[k].lerp(b[k], q), 0.06), Color(0.85, 0.93, 1.0, 0.4), 1.5, true)
+		draw_rect(roof, wall.lightened(0.3))
+		draw_rect(roof.grow(-5.0), wall.lightened(0.12))
+		draw_rect(roof, Color("1d2a36"), false, 2.0)
+		var unit := Rect2(roof.position + roof.size * 0.2, roof.size * Vector2(0.3, 0.24))
+		draw_rect(Rect2(unit.position + Vector2(3, 5), unit.size), Color(0, 0, 0, 0.25))
+		draw_rect(unit, Color("d5dbe0"))
+		if i % 3 == 0:   # a helipad
+			var pad := roof.position + roof.size * 0.66
+			draw_arc(pad, 14.0, 0, TAU, 32, Color.WHITE, 2.0, true)
+			for x: float in [-4.0, 4.0]:
+				draw_line(pad + Vector2(x, -6), pad + Vector2(x, 6), Color.WHITE, 2.0)
+			draw_line(pad + Vector2(-4, 0), pad + Vector2(4, 0), Color.WHITE, 2.0)
+
+
+func _draw_home(s: Variant, now: float) -> void:
+	var at: Vector2 = s.mission.home
+	_put("station", at.x, at.y)
+	_plain()
+	if s.station_flash > 0.0:
+		draw_rect(Rect2(at - Vector2(70, 59), Vector2(140, 118)), Color(1, 1, 1, 0.45))
+	if s.alarm > 0.0:
+		draw_arc(at, 100.0 + 8.0 * sin(now * 9.0), 0, TAU, 64, Color(RED, 0.8), 4.0, true)
+
+
+## The satellite's strike: a column of light
+func _draw_strikes(s: Variant) -> void:
+	_plain()
+	for k: Dictionary in s.strikes:
+		var on: float = 1.0 - k.age / 1.4
+		var wide: float = (90.0 if k.home else 34.0) * on
+		draw_rect(Rect2(k.at.x - wide, k.at.y - 1600.0, wide * 2.0, 1600.0), Color(0.6, 0.9, 1.0, 0.4 * on))
+		draw_rect(Rect2(k.at.x - wide * 0.4, k.at.y - 1600.0, wide * 0.8, 1600.0), Color(1, 1, 1, 0.8 * on))
+		draw_arc(k.at, (400.0 if k.home else 90.0) * minf(1.0, k.age * 2.5), 0, TAU, 80, Color(0.75, 0.95, 1.0, on), 6.0, true)
+
+
+func _draw_base_bars(s: Variant) -> void:
+	draw_style_box(_bar_back, Rect2(10, bar_y - 2.0, W - 20.0, 30))
+	for i in 2:
+		var part: float = maxf(0.0, s.station / float(s.STATION_HP)) if i == 0 else s.theirs()
+		var x := 18.0 if i == 0 else W / 2.0 + 6.0
+		draw_string(font, Vector2(x, bar_y + 18.0), ["Ours", "Theirs"][i], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
+		var from := x + (34.0 if i == 0 else 44.0)
+		var room := (W / 2.0 - 6.0 if i == 0 else W - 18.0) - from
+		draw_rect(Rect2(from, bar_y + 8.0, room, 10), Color(1, 1, 1, 0.2))
+		draw_rect(Rect2(from, bar_y + 8.0, room * minf(1.0, part), 10), Color("9fe07a") if i == 0 else RED)
+
+
+## Where the strike button is on the screen, between the thumbs
+func strike_spot() -> Vector2:
+	return Vector2(W / 2.0, sim.height - 92.0)
+
+
+func _draw_strike_button(s: Variant, now: float) -> void:
+	if s.dead_for > 0.0 or s.won_for > 0.0:
+		return
+	var at := strike_spot()
+	if s.ready_to_strike():
+		draw_circle(at, 40.0 + 2.0 * sin(now * 6.0), RED, true, -1, true)
+		draw_arc(at, 41.0, 0, TAU, 56, Color.WHITE, 3.0, true)
+		var lines: PackedStringArray = s.strike_name().split("\n")
+		_text(lines[0], at.x, at.y - 2.0, 17, 1.0)
+		_text(lines[1], at.x, at.y + 16.0, 17, 1.0)
+	else:
+		draw_circle(at, 30.0, Color("0e1c2a", 0.4), true, -1, true)
+		draw_arc(at, 30.0, -PI / 2.0, -PI / 2.0 + TAU * (1.0 - s.orbit / s.PASS), 48, Color(0.6, 0.9, 1.0, 0.9), 4.0, true)
+		_text("%d" % ceili(s.orbit), at.x, at.y + 6.0, 17, 0.9)
+
+
+func _draw_giant(s: Variant, now: float) -> void:
+	var fall: float = clampf(s.won_for / 1.6, 0.0, 1.0)
+	_shadow("giant", s.at.x, s.at.y, s.ang, 1.0, Color(0.05, 0.1, 0.2, 0.3), 0.4 if s.core_open else 1.5)
+	_put("giant", s.at.x, s.at.y, s.ang, 1.0, 1.0, Color(0.45, 0.43, 0.5) if s.core_open else Color.WHITE)
+	_plain()
+	if s.won_for > 1.2:   # the wreck calls home
+		var on := minf(1.0, (s.won_for - 1.2) * 1.5)
+		var beat := 0.7 + 0.3 * sin(now * 14.0)
+		for k: Array in [[26.0, 0.25], [12.0, 0.5], [4.0, 1.0]]:
+			draw_rect(Rect2(s.at.x - k[0] * on, s.at.y - 1400.0, k[0] * 2.0 * on, 1400.0), Color(0.45, 1.0, 0.88, k[1] * beat))
+		for i in 3:
+			var ring := fmod(now * 0.8 + i / 3.0, 1.0)
+			draw_arc(s.at, 20.0 + 150.0 * ring, 0, TAU, 64, Color(0.45, 1.0, 0.88, 1.0 - ring), 4.0, true)
+	elif fall > 0.0:
+		draw_circle(s.at, 60.0 * fall, Color(1, 1, 1, 0.5), true, -1, true)
+
+
+func _draw_giant_beam(s: Variant, now: float) -> void:
+	if s.beam_left <= 0.0:
+		return
+	_plain()
+	var way := Vector2.from_angle(s.beam)
+	var from: Vector2 = s.at + way * 172.0
+	var to: Vector2 = s.at + way * s.BEAM
+	if s.sweeping():
+		draw_line(from, to, Color(1.0, 0.45, 0.2, 0.45), 30.0, true)
+		draw_line(from, to, Color(1.0, 0.75, 0.4, 0.9), 14.0, true)
+		draw_line(from, to, Color.WHITE, 5.0, true)
+		draw_circle(from, 17.0, Color(1, 0.9, 0.7), true, -1, true)
+	else:
+		draw_line(from, to, Color(RED, 0.4 + 0.3 * sin(now * 22.0)), 5.0, true)
+	# Arrowheads show which way it turns
+	for i in 3:
+		var a: float = s.beam + s.beam_way * (0.16 + 0.1 * i)
+		var tip: Vector2 = s.at + Vector2.from_angle(a) * 330.0
+		var along: Vector2 = Vector2.from_angle(a).orthogonal() * -s.beam_way
+		if along.dot(Vector2.from_angle(a + 0.1 * s.beam_way) - Vector2.from_angle(a)) < 0.0:
+			along = -along
+		var side := along.orthogonal() * 13.0
+		draw_polyline(PackedVector2Array([tip - along * 11.0 + side, tip, tip - along * 11.0 - side]), Color(RED, 0.95 - 0.22 * i), 5.0, true)
 
 
 ## Both sticks. Until a thumb comes down, a faint one shows where it can go.

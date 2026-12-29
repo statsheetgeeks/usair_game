@@ -16,11 +16,12 @@ const pics = await page.evaluate(() => {
   const out = {}, base = ART.sprites('base'), snake = s => s.replace(/[A-Z]/g, c => '_' + c.toLowerCase());
   for (const [k, s] of Object.entries(base)) {
     out[`art/sprites/${snake(k)}.png`] = s.cv.toDataURL();
-    if (!/Gun|dot|bullet|soldier|wreck|crate|repair|cloud|player|wingman|dh4|p40|b26|strip|torpedo|clearing|parcel|chute|runway|dropzone|section|child|candy|c54|c119|t6|yak|f86|f84|u2|rf101|f104|sr71|radar|sam|pad|airbase|site|storm|f105|f4|c130|huey|shrike|bigbomb|landing|chaff|f117|f16|a10|b2|kc135|airfield|homes|f22|f35|drone|rider|falcata/.test(k)) out[`art/flash/${snake(k)}.png`] = s.white.toDataURL();
+    if (!/Gun|dot|bullet|soldier|wreck|crate|repair|cloud|player|wingman|dh4|p40|b26|strip|torpedo|clearing|parcel|chute|runway|dropzone|section|child|candy|c54|c119|t6|yak|f86|f84|u2|rf101|f104|sr71|radar|sam|pad|airbase|site|storm|f105|f4|c130|huey|shrike|bigbomb|landing|chaff|f117|f16|a10|b2|kc135|airfield|homes|f22|f35|drone|rider|falcata|station|giant/.test(k)) out[`art/flash/${snake(k)}.png`] = s.white.toDataURL();
   }
   for (const set of ['generic', 'historic']) { const m = ART.sprites(set); for (const k of ART.MARKED) out[`art/markings/${set}/${k}.png`] = m[k].cv.toDataURL(); }
   for (const [land, { last }] of Object.entries(ART.LANDS)) for (let i = 0; i <= last + 1; i++) out[`art/ground/${land}/${String(i).padStart(2, '0')}.webp`] = ART.tile(land, i).toDataURL('image/webp', .92);
   for (let i = 0; i < 16; i++) out[`art/ground/islands/${String(i).padStart(2, '0')}.webp`] = ART.chart(i).toDataURL('image/webp', .92);
+  for (const [name, { count }] of Object.entries(ART.MAPS)) for (let i = 0; i < count; i++) out[`art/ground/${name}/${String(i).padStart(2, '0')}.webp`] = ART.map(name, i).toDataURL('image/webp', .92);
   // App icon: the player's plane over sky blue, inside the area Android never crops
   const marks = ART.sprites('generic').player.cv, icon = (size, plane, bg) => {
     const cv = document.createElement('canvas'); cv.width = cv.height = size; const c = cv.getContext('2d');

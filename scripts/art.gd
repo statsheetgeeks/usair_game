@@ -11,7 +11,7 @@ const SCALE := 3.0
 const NAMES := ["player", "wingman", "dh4", "bomber", "clearing", "parcel", "chute",
 	"p40", "p400", "b26", "zero", "val", "kate", "ship", "destroyer", "carrier", "strip", "torpedo",
 	"b17", "p51", "p47", "p38", "bf109", "fw190", "me110", "bunker", "bridge", "truck", "bomb",
-	"c54", "c119", "t6", "yak", "f86", "mig15", "f84", "u2", "rf101", "f104", "sr71", "radar", "radar_gun", "sam", "f105", "f4", "mig21", "c130", "b52", "hh53", "huey", "samsite", "shrike", "bigbomb", "landing", "chaff", "ac130", "f117", "f15", "f15e", "tornado", "mig29", "a10", "f16", "b2", "kc135", "scud", "decoy", "m1", "t72", "spg", "command", "f22", "f35", "drone", "cv22", "falcata", "wasp", "lancer", "hive", "technical", "post", "rider", "homes", "airfield", "pad", "airbase", "site", "storm", "tank", "runway", "dropzone", "section", "child", "candy", "scout", "twoseater", "ace", "balloon", "nest", "nest_gun", "flak", "flak_gun",
+	"c54", "c119", "t6", "yak", "f86", "mig15", "f84", "u2", "rf101", "f104", "sr71", "radar", "radar_gun", "sam", "f105", "f4", "mig21", "c130", "b52", "hh53", "huey", "samsite", "shrike", "bigbomb", "landing", "chaff", "ac130", "f117", "f15", "f15e", "tornado", "mig29", "a10", "f16", "b2", "kc135", "scud", "decoy", "m1", "t72", "spg", "command", "f22", "f35", "drone", "cv22", "falcata", "wasp", "lancer", "hive", "fort", "fort_gun", "turret", "core", "station", "engine", "heart", "giant", "technical", "post", "rider", "homes", "airfield", "pad", "airbase", "site", "storm", "tank", "runway", "dropzone", "section", "child", "candy", "scout", "twoseater", "ace", "balloon", "nest", "nest_gun", "flak", "flak_gun",
 	"wreck", "soldier", "crate", "repair", "cloud", "dot", "bullet"]
 
 var sprites := {}

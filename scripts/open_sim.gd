@@ -5,6 +5,9 @@ class_name OpenSim extends Sim
 ## Places are measured on the map, not on the screen. cam is the map position of the screen's top left corner.
 ## "move" is the left thumb and "stick" the right one. The nose (p.aim) follows the right thumb, and without
 ## it the nose follows the way the plane is going, so the mission can also be flown with one thumb.
+##
+## This file has the flying, the camera, the flying enemies and the first goal (guarding crews). The other
+## kinds of mission build on it: open_siege.gd, open_bases.gd and open_giant.gd.
 
 const AHEAD := 215.0       ## top speed nose first, in units per second
 const SIDEWAYS := 150.0
@@ -31,11 +34,16 @@ var crews: Array[Crew] = []
 var lazy := 0.0            ## seconds since the right thumb last turned the nose
 var roam_wait := 0.0
 var told := {}
+var towers: Array[Rect2] = []   ## nothing flies or shoots through these
+var win_wait := 2.6
+var crashed := 0           ## charging machines that hit a tower
 
 
 ## The right set of rules for a mission
 static func pick(m: Mission) -> Sim:
-	return OpenSim.new(m) if m.open != Vector2.ZERO else Sim.new(m)
+	if m.open == Vector2.ZERO:
+		return Sim.new(m)
+	return load("res://scripts/open_%s.gd" % m.rules).new(m) if m.rules else OpenSim.new(m)
 
 
 func _init(m: Mission) -> void:
@@ -49,9 +57,13 @@ func reset(_cp := 0, keep := {}) -> void:
 	next_hint = 0 if keep.is_empty() else mission.hints.size()
 	crews.clear()
 	pockets.clear()
+	towers = mission.towers
+	p.gun = maxi(p.gun, mission.guns)
 	var done: Array = keep.get("done", [])
 	var at := mission.start
 	for w in mission.waves:
+		if w.type != "pocket":
+			continue
 		var k := Crew.new()
 		k.x = w.x
 		k.y = w.y
@@ -70,14 +82,22 @@ func reset(_cp := 0, keep := {}) -> void:
 	speed = Vector2.ZERO
 	lazy = 9.0
 	roam_wait = 5.0
+	crashed = keep.get("crashed", 0)
 	cam = _cam_goal()
+	_set_up(keep)
 	_save()
+
+
+## Put this mission's own things on the map. keep is what the last checkpoint saved.
+func _set_up(_keep: Dictionary) -> void:
+	pass
 
 
 func _save() -> void:
 	super()
 	saved.done = crews.map(func(k: Crew) -> bool: return k.fed)
 	saved.at = Vector2(p.x, p.y)
+	saved.crashed = crashed
 
 
 func progress() -> Array[int]:
@@ -124,7 +144,7 @@ func step(dt: float) -> void:
 		hinted.emit(mission.hints[next_hint - 1])
 	if dead_for == 0.0:
 		_steer(dt)
-	_step_crews(dt)
+	_goals(dt)
 	_send(dt)
 	for f in foes:
 		_think(f, dt)
@@ -150,7 +170,7 @@ func step(dt: float) -> void:
 			lost.emit(_worst())
 	if won_for > 0.0:
 		won_for += dt
-		if won_for > 2.6:
+		if won_for > win_wait:
 			won.emit()
 
 
@@ -165,7 +185,8 @@ func _steer(dt: float) -> void:
 	p.aim = rotate_toward(p.aim, want, TURN * dt)
 	var top := top_speed(angle_difference(p.aim, push.angle() + PI / 2.0)) * mission.handling
 	speed = speed.move_toward(push * top, PUSH * dt)
-	_place(p.x + speed.x * dt, p.y + speed.y * dt)
+	var free := _clear_of(Vector2(p.x, p.y) + speed * dt, 20.0)
+	_place(free.x, free.y)
 	# It leans into sideways movement
 	p.bank += (clampf(speed.rotated(-p.aim).x / SIDEWAYS, -1.0, 1.0) - p.bank) * minf(1.0, dt * 8.0)
 	p.turn = p.aim
@@ -187,6 +208,32 @@ func _cam_goal() -> Vector2:
 	var look := Vector2(p.x, p.y) + Vector2.UP.rotated(p.aim) * 46.0 + speed * 0.22
 	var goal := look - Vector2(W / 2, height * 0.44)
 	return Vector2(clampf(goal.x, -50.0, mission.open.x - W + 50.0), clampf(goal.y, -120.0, mission.open.y - height + 190.0))
+
+
+## The nearest place to this one that is outside every tower
+func _clear_of(at: Vector2, r: float) -> Vector2:
+	for t in towers:
+		var wide := t.grow(r)
+		if wide.has_point(at):
+			var out := [at.x - wide.position.x, wide.end.x - at.x, at.y - wide.position.y, wide.end.y - at.y]
+			match out.find(out.min()):
+				0: at.x = wide.position.x
+				1: at.x = wide.end.x
+				2: at.y = wide.position.y
+				3: at.y = wide.end.y
+	return at
+
+
+func _in_tower(at: Vector2) -> bool:
+	for t in towers:
+		if t.has_point(at):
+			return true
+	return false
+
+
+## Everything about the mission's goal, every frame
+func _goals(dt: float) -> void:
+	_step_crews(dt)
 
 
 func _step_crews(dt: float) -> void:
@@ -213,11 +260,15 @@ func _step_crews(dt: float) -> void:
 		sound.emit("good")
 		_save()
 		if supplied == crews.size():
-			won_for = 0.01
-			fire.clear()
-			for f in foes:
-				_boom(f.x, f.y, 0.8)
-				f.gone = true
+			_win()
+
+
+func _win() -> void:
+	won_for = 0.01
+	fire.clear()
+	for f in foes:
+		_boom(f.x, f.y, 0.8)
+		f.gone = true
 
 
 func _tell(key: String, text: String) -> void:
@@ -245,25 +296,33 @@ func _send(dt: float) -> void:
 	if k:
 		var groups: Array = mission.guards[mini(supplied, mission.guards.size() - 1)]
 		if k.sent < groups.size() and k.film >= groups[k.sent].at:
-			_group(groups[k.sent], k)
+			_group(groups[k.sent], Vector2(k.x, k.y))
 			k.sent += 1
 	if k and _near(k.x, k.y, p.x, p.y, HOVER * 1.5):
 		return
+	_wander(dt)
+
+
+## Now and then a few enemies find you between fights.
+func _wander(dt: float) -> void:
 	roam_wait -= dt * level.pace
 	if roam_wait <= 0.0:
 		roam_wait = mission.roam_gap
-		if foes.size() < 3 + supplied:
-			_group({"type": "wasp" if supplied == 0 or randf() < 0.6 else "lancer", "n": 1 + mini(1, supplied), "from": rad_to_deg(speed.angle()) + randf_range(-70.0, 70.0)}, null)
+		if flyers() < 3 + supplied:
+			_group({"type": "wasp" if supplied == 0 or randf() < 0.6 else "lancer", "n": 1 + mini(1, supplied), "from": rad_to_deg(speed.angle()) + randf_range(-70.0, 70.0)}, Vector2(p.x, p.y))
+
+
+func flyers() -> int:
+	return foes.filter(func(f: Foe) -> bool: return not f.ground).size()
 
 
 ## from is the side they come from, in degrees: 0 is right, 90 below, 180 left and 270 above.
-func _group(g: Dictionary, k: Crew) -> void:
+func _group(g: Dictionary, around: Vector2) -> void:
 	owed.group = owed.get("group", 0.5) + (g.n * level.more if g.type != "hive" else 0.0)
 	var more := floori(owed.group)
 	owed.group -= more
-	var around := Vector2(k.x, k.y) if k else Vector2(p.x, p.y)
 	for i: int in g.n + more:
-		if foes.size() >= MOST:
+		if flyers() >= MOST:
 			return
 		var way := deg_to_rad(g.from + (i - (g.n - 1) / 2.0) * 26.0)
 		var at := around + Vector2.from_angle(way) * Vector2(290.0, height * 0.5 + 90.0).length() * (0.86 + 0.08 * (i % 3))
@@ -278,6 +337,7 @@ func _machine(type: String, at: Vector2, i: int) -> Foe:
 	f.max_hp = _toughen(type, ceili(kind.hp * tune.tough))
 	f.hp = f.max_hp
 	f.r = kind.r
+	f.ground = kind.get("ground", false)
 	f.x = at.x
 	f.y = at.y
 	f.look = randf() * TAU
@@ -286,14 +346,27 @@ func _machine(type: String, at: Vector2, i: int) -> Foe:
 	return f
 
 
+## Where this enemy is going: the plane, or whatever you are guarding
+func _prey(f: Foe) -> Vector2:
+	var k := loading()
+	return Vector2(k.x, k.y) if k and f.i % 2 == 0 and f.type != "lancer" else Vector2(p.x, p.y)
+
+
+## What a gun or a base on the ground does. The missions that have them fill this in.
+func _act(_f: Foe, _dt: float) -> void:
+	pass
+
+
 func _think(f: Foe, dt: float) -> void:
 	f.age += dt
 	f.cool -= dt * mission.pace * level.pace
 	f.flash = maxf(0.0, f.flash - dt)
+	if f.ground:
+		_act(f, dt)
+		return
 	var here := Vector2(f.x, f.y)
 	var you := Vector2(p.x, p.y)
-	var k := loading()
-	var prey := Vector2(k.x, k.y) if k and f.i % 2 == 0 and f.type != "lancer" else you
+	var prey := _prey(f)
 	var go := Vector2.ZERO
 	match f.type:
 		"wasp":   # circles its target and shoots
@@ -328,7 +401,7 @@ func _think(f: Foe, dt: float) -> void:
 			if f.cool <= 0.0:
 				f.volleys += 1
 				f.cool = 2.0
-				if f.volleys % 3 == 0 and foes.size() < MOST:
+				if f.volleys % 3 == 0 and flyers() < MOST:
 					_machine("wasp", here, f.volleys)
 				else:
 					for spread: float in [-0.3, 0.0, 0.3]:
@@ -338,6 +411,15 @@ func _think(f: Foe, dt: float) -> void:
 	f.dy = now.y
 	f.x += f.dx * dt
 	f.y += f.dy * dt
+	if towers and f.type != "hive":
+		var free := _clear_of(Vector2(f.x, f.y), 12.0)
+		if free != Vector2(f.x, f.y) and f.type == "lancer" and f.volleys == 2:
+			_say(f.x, f.y - 34.0, "Crashed!", -14, 1.2, true)
+			crashed += 1
+			_kill(f)
+			return
+		f.x = free.x
+		f.y = free.y
 	if f.type == "wasp":
 		f.ang = rotate_toward(f.ang, (prey - here).angle() + PI / 2.0, 5.0 * dt)
 	elif f.type == "lancer" and f.volleys == 0:
@@ -370,29 +452,39 @@ func _step_open_shots(dt: float) -> void:
 	for b in shots:
 		b.x += b.vx * dt
 		b.y += b.vy * dt
-		if not _near(b.x, b.y, p.x, p.y, SIGHT + 40.0):
+		if not _near(b.x, b.y, p.x, p.y, SIGHT + 40.0) or _in_tower(Vector2(b.x, b.y)):
 			b.gone = true
 			continue
 		for f in foes:
 			if not f.gone and _near(f.x, f.y, b.x, b.y, f.r + 3.0):
 				b.gone = true
-				f.hp -= 1
-				f.flash = 0.05
-				sound.emit("hit")
 				_puff(b.x, b.y, "spark", (randf() - 0.5) * 120.0, 60, 6, 0.15)
-				if f.hp <= 0:
-					_kill(f)
+				_harm(f, 1)
 				break
 	for b in fire:
 		b.x += b.vx * dt
 		b.y += b.vy * dt
-		if not _near(b.x, b.y, p.x, p.y, 620.0):
+		if not _near(b.x, b.y, p.x, p.y, 1400.0 if b.at_bombers else 620.0) or _in_tower(Vector2(b.x, b.y)):
 			b.gone = true
 		elif dead_for == 0.0 and _near(b.x, b.y, p.x, p.y, 13.0):
 			b.gone = true
 			_hurt(b.by)
 		elif b.at_bombers:
-			for k in crews:
-				if not k.fed and _near(b.x, b.y, k.x, k.y, 26.0):
-					b.gone = true
-					_hit_crew(k)
+			_reach(b)
+
+
+## Your bullets, or something stronger, hit an enemy.
+func _harm(f: Foe, n: int) -> void:
+	f.hp -= n
+	f.flash = 0.05
+	sound.emit("hit")
+	if f.hp <= 0:
+		_kill(f)
+
+
+## A shot meant for whatever you are guarding
+func _reach(b: Shot) -> void:
+	for k in crews:
+		if not k.fed and _near(b.x, b.y, k.x, k.y, 26.0):
+			b.gone = true
+			_hit_crew(k)
