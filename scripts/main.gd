@@ -56,7 +56,7 @@ const CHAPTERS := ["Chapter 1\nWorld War I, 1918", "Chapter 2\nWorld War II, 194
 const THUMB := 46.0             ## how far a thumb slides for full speed on an open map
 const TICK := 1.0 / 60.0
 
-enum State { TITLE, BRIEF, PLAY, PAUSED, LOST, WON, CLOSING }
+enum State { TITLE, MISSIONS, PROGRESS, BRIEF, PLAY, PAUSED, LOST, WON, CLOSING }
 
 var state := State.TITLE
 var sim: Sim
@@ -69,6 +69,7 @@ var medals: Array = []           ## for each mission and difficulty: [finished, 
 var sound_on := true
 var test_cutout := 0.0           ## tests set this to stand in for a phone's camera cutout
 var ability := "boost"           ## the ship picked in the space training: boost, shield or drones
+var open_all := false            ## every mission and difficulty can be flown, for testing
 var _space := false              ## the space bar is held
 var _just_opened := -1           ## the difficulty the last win unlocked, or -1
 var _finger := -1                ## the finger flying the plane
@@ -88,12 +89,21 @@ func _ready() -> void:
 	_load()
 	view.art = Art.new()
 	screens.setup(missions, CHAPTERS, tune, sound_on)
-	screens.show_medals(medals)
 	screens.chosen.connect(_on_chosen)
 	screens.next.connect(_on_next)
 	screens.closing.connect(func() -> void: _show(State.CLOSING))
 	screens.menu.connect(func() -> void:
-		_show(State.TITLE))
+		_show(State.MISSIONS))
+	screens.home.connect(func() -> void: _show(State.TITLE))
+	screens.play.connect(_on_play)
+	screens.missions_opened.connect(func() -> void:
+		screens.show_chapter(missions[next_up()[0]].chapter)
+		_show(State.MISSIONS))
+	screens.progress_opened.connect(func() -> void: _show(State.PROGRESS))
+	screens.testing_toggled.connect(func() -> void:
+		open_all = not open_all
+		_save()
+		_refresh())
 	screens.replay.connect(_on_replay)
 	screens.level_chosen.connect(_on_level_chosen)
 	screens.fly.connect(_on_fly)
@@ -103,6 +113,7 @@ func _ready() -> void:
 	screens.sound_toggled.connect(_on_sound_toggled)
 	screens.tuned.connect(_save)
 	get_viewport().size_changed.connect(_fit)
+	_refresh()
 	_choose(0)
 	_show(State.TITLE)
 
@@ -125,17 +136,40 @@ func _choose(i: int) -> void:
 	sound.jet(missions[i].jet)
 	view.sim = sim
 	screens.brief(missions[i])
-	_set_level(mini(level, open_levels(i) - 1))
+	_set_level(clampi(open_levels(i) - 1, 0, level))
 	screens.show_chapter(missions[i].chapter)
 	_fit()
 
 
-## How many difficulties can be picked for a mission. Finishing it on one opens the next.
+## How many difficulties can be picked for a mission. Finishing it on one opens the next, and finishing it
+## on Easy opens the next mission. A mission that was finished before missions had an order stays open.
 func open_levels(i: int) -> int:
+	if open_all and OS.is_debug_build():
+		return Sim.LEVELS.size()
+	if i > 0 and not medals[i - 1][0][0] and not medals[i][0][0]:
+		return 0
 	var n := 1
 	while n < Sim.LEVELS.size() and medals[i][n - 1][0]:
 		n += 1
 	return n
+
+
+## What the Play button leads to, as [mission, difficulty]: the whole story on Easy, then on Medium, then
+## on Hard. After that, the first one with an objective left.
+func next_up() -> Array:
+	for l in Sim.LEVELS.size():
+		for i in missions.size():
+			if not medals[i][l][0]:
+				return [i, l]
+	for l in Sim.LEVELS.size():
+		for i in missions.size():
+			if false in medals[i][l]:
+				return [i, l]
+	return [0, Sim.LEVELS.size() - 1]
+
+
+func _refresh() -> void:
+	screens.show_progress(missions, medals, range(missions.size()).map(open_levels), next_up(), open_all)
 
 
 ## Fly the chosen mission at this difficulty.
@@ -162,11 +196,11 @@ func _physics_process(_dt: float) -> void:
 		if sim.mission.grid:
 			var goal := sim.called()
 			screens.name_action("RELEASE" if goal and goal.known >= 1.0 else "CONFIRM")
-	elif state == State.TITLE or state == State.BRIEF:
-		# The plane idles over the fields behind the title
+	elif state == State.BRIEF:
+		# The plane idles over the fields behind the page
 		var t := Time.get_ticks_msec() / 1500.0
 		sim.p.safe = 0.0
-		sim.p.y = sim.height * (0.26 if state == State.TITLE else 0.32)
+		sim.p.y = sim.height * 0.32
 		if sim.wingman:
 			sim.wingman.x = sim.p.x + 80.0
 			sim.wingman.y = sim.p.y + 50.0
@@ -315,6 +349,8 @@ func _notification(what: int) -> void:
 		NOTIFICATION_WM_GO_BACK_REQUEST:   # Android's back button or swipe
 			if state == State.TITLE:
 				get_tree().quit()
+			elif state in [State.MISSIONS, State.PROGRESS]:
+				screens.home.emit()
 			elif state in [State.BRIEF, State.LOST, State.WON, State.CLOSING]:
 				screens.menu.emit()
 			else:
@@ -347,9 +383,10 @@ func _show(s: State) -> void:
 	view.thumbs = [[], []]
 	if sim is OpenSim:
 		(sim as OpenSim).move = Vector2.ZERO
-	if s == State.TITLE:
+	if s == State.MISSIONS:
 		sim.reset()
-	view.title = s in [State.TITLE, State.BRIEF]
+	view.title = s in [State.TITLE, State.MISSIONS, State.PROGRESS, State.BRIEF]
+	view.visible = s in [State.PLAY, State.PAUSED, State.LOST, State.WON]   # the other pages cover it
 	sound.loops(s in [State.PLAY, State.LOST, State.WON])
 	screens.open(State.keys()[s].to_lower())
 
@@ -383,12 +420,23 @@ func _on_chosen(i: int) -> void:
 	_show(State.BRIEF)
 
 
-## After Leyte comes the page that closes chapter 3, and otherwise the next mission.
+## Open the next mission of the story.
+func _on_play() -> void:
+	var next := next_up()
+	level = next[1]
+	_save()
+	_on_chosen(next[0])
+
+
+## After Leyte comes the page that closes chapter 3, after the last mission the story on the next difficulty,
+## and otherwise the next mission.
 func _on_next() -> void:
 	if state == State.CLOSING:
 		_on_chosen(MISSIONS.find(CLOSING_AFTER) + 1)
 	elif MISSIONS[current] == CLOSING_AFTER:
 		_show(State.CLOSING)
+	elif current == missions.size() - 1:
+		_on_play()
 	else:
 		_on_chosen(current + 1)
 
@@ -426,16 +474,16 @@ func _on_won() -> void:
 	var l := Sim.LEVELS.find(sim.level)
 	var record: bool = sim.score > best[current][l]
 	best[current][l] = maxi(best[current][l], sim.score)
-	var were_open := open_levels(current)
+	var first: bool = not medals[current][l][0]
 	var earned := [true, sim.mission.medal(sim)[0], sim.hits <= 1]
 	for i in 3:
 		medals[current][l][i] = medals[current][l][i] or earned[i]
-	_just_opened = were_open if open_levels(current) > were_open else -1
+	_just_opened = l + 1 if first and l + 1 < Sim.LEVELS.size() else -1
 	_save()
-	screens.show_medals(medals)
-	screens.fill_won(sim, best[current][l], record, current == missions.size() - 1 and MISSIONS[current] != CLOSING_AFTER,
+	_refresh()
+	screens.fill_won(sim, best[current][l], record,
 		Sim.LEVELS[_just_opened].name if _just_opened >= 0 else "",
-		"Continue" if MISSIONS[current] == CLOSING_AFTER else "Next mission")
+		"Continue" if MISSIONS[current] == CLOSING_AFTER or current == missions.size() - 1 else "Next mission")
 	_show(State.WON)
 
 
@@ -455,6 +503,7 @@ func _load() -> void:
 				medals[i][l] = f.get_value(_key(i, l), "medals", medals[i][l])
 		level = clampi(f.get_value("settings", "level", 0), 0, Sim.LEVELS.size() - 1)
 		sound_on = f.get_value("settings", "sound", true)
+		open_all = f.get_value("settings", "open_all", false)
 		ability = f.get_value("settings", "ability", ability)
 		for k: String in tune:
 			tune[k] = f.get_value("tune", k, tune[k])
@@ -470,6 +519,7 @@ func _save() -> void:
 	f.set_value("settings", "level", level)
 	f.set_value("settings", "sound", sound_on)
 	f.set_value("settings", "ability", ability)
+	f.set_value("settings", "open_all", open_all)
 	for k: String in tune:
 		f.set_value("tune", k, tune[k])
 	f.save(SAVE)
