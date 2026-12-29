@@ -79,6 +79,9 @@ static func roam(s: OpenSim) -> void:
 		"giant":
 			_circle(s, here)
 			return
+		"training":
+			_train(s, here)
+			return
 	var crew: OpenSim.Crew = null
 	for k in s.crews:
 		if not k.fed and (crew == null or here.distance_to(Vector2(k.x, k.y)) < here.distance_to(Vector2(crew.x, crew.y))):
@@ -161,7 +164,7 @@ static func _two_bases(s: Variant, here: Vector2) -> void:
 	var home: Vector2 = s.mission.home
 	var threats: int = s.foes.filter(func(f: Sim.Foe) -> bool: return not f.ground and home.distance_to(Vector2(f.x, f.y)) < 420.0).size()
 	if s.ready_to_strike() and (s.at_home() or threats >= 2):
-		s.strike()
+		s.use_button()
 	var goal := _nearest(s, here, "turret")
 	if goal == null:
 		goal = _nearest(s, here, "core")
@@ -202,6 +205,45 @@ static func _circle(s: Variant, here: Vector2) -> void:
 		var turn := clampf(angle_difference(off.angle(), (to - s.at).angle()), -0.5, 0.5)
 		want = s.at + off.normalized().rotated(turn) * 290.0
 	_go(s, here, want)
+
+
+## Push so that the ship drifts to a place, slowing down in time if it has to stop there.
+static func _drift(s: Variant, here: Vector2, to: Vector2, stop: bool) -> void:
+	var off := to - here
+	var top := 230.0 if not stop else minf(230.0, sqrt(2.0 * 130.0 * maxf(0.0, off.length() - 8.0)))
+	var want: Vector2 = off.normalized() * top
+	var lift := Vector2.ZERO
+	for k: SpaceSim.Rock in s.rocks:   # steer around rocks ahead
+		var gap: Vector2 = here + s.speed * 0.45 - Vector2(k.x, k.y)
+		if gap.length() < k.r + 55.0:
+			lift += gap.normalized() * 220.0
+	s.move = ((want + lift - s.speed) / 45.0).limit_length(1.0)
+
+
+static func _train(s: Variant, here: Vector2) -> void:
+	var c: Dictionary = s.course()
+	if c.is_empty():
+		s.stick = Vector2.UP
+		_drift(s, here, s.parked(1), true)
+		return
+	if s.gate_at < c.gates.size():
+		var to: Vector2 = c.gates[s.gate_at]
+		s.stick = (to - here).normalized()
+		if s.ability == "boost" and here.distance_to(to) > 330.0 and absf(angle_difference(s.p.aim - PI / 2.0, (to - here).angle())) < 0.1:
+			s.use_button()
+		_drift(s, here, to, here.distance_to(to) < 160.0 and s.speed.length() > 160.0)
+	else:
+		var f := _nearest(s, here, "target")
+		if f == null:
+			s.move = Vector2.ZERO
+			return
+		var at := Vector2(f.x, f.y)
+		s.stick = (at - here).normalized() if here.distance_to(at) < 430.0 else Vector2.ZERO
+		if s.ability == "drones" and here.distance_to(at) < 500.0:
+			s.use_button()
+		_drift(s, here, at + (here - at).normalized() * 150.0, true)
+	if s.ability == "shield" and s.rocks.any(func(k: SpaceSim.Rock) -> bool: return here.distance_to(Vector2(k.x, k.y)) < k.r + 60.0):
+		s.use_button()
 
 
 ## Cut across the path of a guided missile that is close.

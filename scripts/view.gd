@@ -208,7 +208,8 @@ func _draw_open(s: OpenSim, now: float) -> void:
 			draw_texture_rect(art.ground[i], Rect2(at, Vector2(TILE + 0.6, TILE + 0.6)), false, s.light())
 	if title:
 		_origin = shake
-		_shadow(s.mission.plane, s.p.x, s.p.y, 0.0, 1.0, Color(0.05, 0.1, 0.12, 0.28))
+		if not s is SpaceSim:
+			_shadow(s.mission.plane, s.p.x, s.p.y, 0.0, 1.0, Color(0.05, 0.1, 0.12, 0.28))
 		_draw_player()
 		_draw_sides()
 		return
@@ -228,14 +229,17 @@ func _draw_open(s: OpenSim, now: float) -> void:
 	match s.mission.rules:
 		"bases": _draw_home(s, now)
 		"giant": _draw_giant(s, now)
+		"training": _draw_training(s, now)
+	if s is SpaceSim:
+		_draw_rocks(s)
 	for f in s.foes:
 		if f.ground:
 			_draw_base_part(s, f, now)
 	var dark := Color(0.05, 0.1, 0.12, 0.28)
 	for f in s.foes:
-		if not f.ground:
+		if not f.ground and not s is SpaceSim:
 			_shadow(f.type, f.x, f.y, f.ang, 0.9, dark)
-	if s.dead_for == 0.0:
+	if s.dead_for == 0.0 and not s is SpaceSim:
 		_shadow(s.mission.plane, s.p.x, s.p.y, s.p.aim, 1.0, dark, s.mission.altitude)
 	for d in s.drops:
 		_put(d.kind, d.x, d.y, sin(d.age * 3.0) * 0.15, 1.1, 1.1)
@@ -261,6 +265,8 @@ func _draw_open(s: OpenSim, now: float) -> void:
 	s.p.bank = bank
 	if s.mission.rules == "giant":
 		_draw_giant_beam(s, now)
+	if s is SpaceSim:
+		_draw_abilities(s, now)
 	_draw_towers(s, cam)
 	if s.mission.rules == "bases":
 		_draw_strikes(s)
@@ -285,8 +291,7 @@ func _draw_open(s: OpenSim, now: float) -> void:
 		_draw_base_bars(s)
 	_draw_arrows(s, cam, now)
 	_draw_thumbs(s)
-	if s.mission.rules == "bases":
-		_draw_strike_button(s, now)
+	_draw_open_button(s, now)
 	_draw_sides()
 
 
@@ -294,14 +299,14 @@ func _draw_open_player(s: OpenSim, bank: float) -> void:
 	var p := s.p
 	if (s.dead_for > 0.0 and s.failed == "") or (p.safe > 0.0 and floori(p.safe * 12.0) % 2 != 0 and s.time > 1.6):
 		return
-	var way := s.speed.rotated(-p.aim)   # a flame points away from where it is pushed
+	var way := ((s as SpaceSim).thrust * 160.0 if s is SpaceSim else s.speed).rotated(-p.aim)   # a flame points away from where it is pushed
 	draw_set_transform(_origin + Vector2(p.x, p.y), p.aim)
 	if way.y < -30.0:
 		for side: float in [-1.0, 1.0]:
 			_oval(side * 6.0, 33.0 - way.y * 0.03, 3.0, 5.0 - way.y * 0.045, Color("7fd4ff", 0.8))
 	if absf(way.x) > 40.0:
 		_oval(-signf(way.x) * 34.0, 4.0, absf(way.x) * 0.06, 3.0, Color("7fd4ff", 0.7))
-	_put(s.mission.plane, p.x, p.y, p.aim + bank * 0.1, 1.0 - absf(bank) * 0.16, 1.0)
+	_put(s.ship, p.x, p.y, p.aim + bank * 0.1, 1.0 - absf(bank) * 0.16, 1.0)
 	if p.muzzle > 0.0:
 		_plain()
 		var tip := Vector2(p.x, p.y) + Vector2(0, -32).rotated(p.aim)
@@ -362,7 +367,13 @@ func _draw_arrows(s: Variant, cam: Vector2, now: float) -> void:
 				point.call(Vector2(f.x, f.y), 22.0, Color("ffd257"))
 		elif Vector2(f.x, f.y).distance_to(Vector2(s.p.x, s.p.y)) < 620.0:
 			point.call(Vector2(f.x, f.y), 11.0, RED)
-	if s.mission.home != Vector2.ZERO:
+	if s.mission.rules == "training":
+		var c: Dictionary = s.course()
+		if c.is_empty():
+			point.call(s.mission.home, 24.0, Color("ffd257"))
+		elif s.gate_at < c.gates.size():
+			point.call(c.gates[s.gate_at], 22.0 + 2.0 * sin(now * 5.0), Color("ffd257"))
+	elif s.mission.home != Vector2.ZERO:
 		point.call(s.mission.home, 24.0 if s.alarm > 0.0 else 19.0, RED if s.alarm > 0.0 and fmod(now, 0.4) < 0.25 else Color("6fb7ff"))
 	for k in s.crews:
 		if not k.fed:
@@ -389,6 +400,57 @@ func _draw_base_part(s: Variant, f: Sim.Foe, now: float) -> void:
 	elif f.hp < f.max_hp:
 		draw_style_box(_bar_back, Rect2(f.x - 32, f.y + f.r + 14, 64, 8))
 		draw_style_box(_bar, Rect2(f.x - 30, f.y + f.r + 16, maxf(4.0, 60.0 * f.hp / f.max_hp), 4))
+
+
+## The rings, with the next one bright, and the ships to choose from at the end
+func _draw_training(s: Variant, now: float) -> void:
+	var c: Dictionary = s.course()
+	_plain()
+	if c.is_empty():
+		for i in 3:
+			var at: Vector2 = s.parked(i)
+			var mine: bool = s.ability == s.ORDER[i] and s.picking > 0.0
+			if not mine:
+				_put(SpaceSim.SHIPS[s.ORDER[i]].ship, at.x, at.y)
+			_plain()
+			draw_arc(at, s.PICK, 0, TAU, 56, Color(1, 1, 1, 0.8), 3.0, true)
+			if mine:
+				draw_arc(at, s.PICK, -PI / 2.0, -PI / 2.0 + TAU * minf(1.0, s.picking), 56, Color("9fe07a"), 7.0, true)
+			_text(s.LABELS[i], at.x, at.y + 72.0, 19, 1.0)
+			_text(["fast", "shield", "drones"][i], at.x, at.y + 90.0, 15, 0.9)
+		return
+	for i in range(s.gate_at, c.gates.size()):
+		var at: Vector2 = c.gates[i]
+		var next: bool = i == s.gate_at
+		if next:
+			draw_circle(at, s.RING, Color(1.0, 0.82, 0.34, 0.14 + 0.06 * sin(now * 5.0)), true, -1, true)
+		draw_arc(at, s.RING, 0, TAU, 64, Color("14283c"), 11.0, true)
+		draw_arc(at, s.RING, 0, TAU, 64, Color("ffd257") if next else Color(0.62, 0.72, 0.82, 0.75), 7.0, true)
+		_text(str(i + 1), at.x, at.y + 9.0, 26, 1.0 if next else 0.6)
+
+
+func _draw_rocks(s: SpaceSim) -> void:
+	for k in s.rocks:
+		_put("rock", k.x, k.y, k.ang, k.r / 30.0, k.r / 30.0)
+	_plain()
+
+
+func _draw_abilities(s: SpaceSim, now: float) -> void:
+	for m in s.mates:
+		_put("mate", m.x, m.y, m.ang)
+		if m.mark and m.cool > 0.08:
+			_plain()
+			draw_line(Vector2(m.x, m.y), Vector2(m.mark.x, m.mark.y), Color("ffd257", 0.8), 2.5, true)
+	_plain()
+	var here := Vector2(s.p.x, s.p.y)
+	if s.shield > 0.0:
+		var on := 1.0 if s.shield > 0.8 else 0.5 + 0.5 * sin(now * 24.0)   # it flickers just before it ends
+		draw_circle(here, 50.0, Color(0.5, 0.85, 1.0, 0.22 * on), true, -1, true)
+		draw_arc(here, 50.0, 0, TAU, 64, Color(0.7, 0.93, 1.0, 0.95 * on), 3.5, true)
+	if s.boost > 0.0:
+		for i in 5:
+			var side := s.speed.normalized().orthogonal() * (i - 2) * 11.0
+			draw_line(here + side - s.speed * 0.07, here + side - s.speed * (0.16 + 0.03 * (i % 3)), Color(0.7, 0.93, 1.0, 0.7 * s.boost), 2.5, true)
 
 
 ## Towers rise toward you, so their roofs lean away from the middle of the screen.
@@ -462,25 +524,26 @@ func _draw_base_bars(s: Variant) -> void:
 		draw_rect(Rect2(from, bar_y + 8.0, room * minf(1.0, part), 10), Color("9fe07a") if i == 0 else RED)
 
 
-## Where the strike button is on the screen, between the thumbs
-func strike_spot() -> Vector2:
+## Where the button between the thumbs is on the screen
+func button_spot() -> Vector2:
 	return Vector2(W / 2.0, sim.height - 92.0)
 
 
-func _draw_strike_button(s: Variant, now: float) -> void:
-	if s.dead_for > 0.0 or s.won_for > 0.0:
+func _draw_open_button(s: OpenSim, now: float) -> void:
+	var b := s.button()
+	if b.is_empty() or s.dead_for > 0.0 or s.won_for > 0.0:
 		return
-	var at := strike_spot()
-	if s.ready_to_strike():
+	var at := button_spot()
+	if b.ready:
 		draw_circle(at, 40.0 + 2.0 * sin(now * 6.0), RED, true, -1, true)
 		draw_arc(at, 41.0, 0, TAU, 56, Color.WHITE, 3.0, true)
-		var lines: PackedStringArray = s.strike_name().split("\n")
-		_text(lines[0], at.x, at.y - 2.0, 17, 1.0)
-		_text(lines[1], at.x, at.y + 16.0, 17, 1.0)
+		var lines: PackedStringArray = b.text.split("\n")
+		for i in lines.size():
+			_text(lines[i], at.x, at.y + 6.0 + (i - (lines.size() - 1) / 2.0) * 18.0, 17, 1.0)
 	else:
 		draw_circle(at, 30.0, Color("0e1c2a", 0.4), true, -1, true)
-		draw_arc(at, 30.0, -PI / 2.0, -PI / 2.0 + TAU * (1.0 - s.orbit / s.PASS), 48, Color(0.6, 0.9, 1.0, 0.9), 4.0, true)
-		_text("%d" % ceili(s.orbit), at.x, at.y + 6.0, 17, 0.9)
+		draw_arc(at, 30.0, -PI / 2.0, -PI / 2.0 + TAU * (1.0 - b.left / b.full), 48, Color(0.6, 0.9, 1.0, 0.9), 4.0, true)
+		_text("%d" % ceili(b.left), at.x, at.y + 6.0, 17, 0.9)
 
 
 func _draw_giant(s: Variant, now: float) -> void:

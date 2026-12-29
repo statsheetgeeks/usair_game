@@ -321,6 +321,7 @@ func fill_lost(sim: Sim, blame: String) -> void:
 func fill_won(sim: Sim, best: int, record: bool, last: bool, unlocked: String, after := "Next mission") -> void:
 	_next.text = after
 	_next.visible = not last
+	_won_text.text = sim.mission.won_text + sim.note
 	_won_score.text = commas(sim.score)
 	_won_best.text = "Your best so far" if record else "Best " + commas(best)
 	for c in _medals.get_children():

@@ -240,6 +240,11 @@ func _check_missiles(sim: Sim) -> void:
 
 ## An open map: faster nose first, no way off the map, and crews that load only while they are guarded.
 func _check_open(s: OpenSim) -> void:
+	if s is SpaceSim:
+		_check_drift(s)
+		if s.mission.rules == "training":
+			_check_training(s)
+		return
 	var far := {}
 	for way: Vector2 in [Vector2.UP, Vector2.RIGHT, Vector2.DOWN]:
 		s.start_over()
@@ -340,17 +345,17 @@ func _check_bases(s: Variant) -> void:
 	var c: Sim.Foe = s.core()
 	s._harm(c, 20)
 	_expect(c.hp == c.max_hp, "the core can't be hurt while its guns stand")
-	s.strike()
+	s.use_button()
 	_expect(s.passes == 0, "there is no strike before the satellite arrives")
 	s.orbit = 0.0
 	s._place(s.home().x, s.home().y - 120.0)
 	var before: float = s.theirs()
-	s.strike()
+	s.use_button()
 	_expect(s.theirs() < before and s.orbit > 20.0, "from home, the strike hits their base")
 	s.orbit = 0.0
 	var wasp: Sim.Foe = s._machine("wasp", s.home() + Vector2(100, 0), 0)
 	s._place(c.x, c.y + 200.0)
-	s.strike()
+	s.use_button()
 	_expect(wasp.gone, "from their base, it clears machines around yours")
 	s.start_over()
 	s._harm(s.foes[0], 999)
@@ -388,6 +393,87 @@ func _check_giant(s: Variant) -> void:
 	s.retry()
 	_expect(s.supplied == 2 and s.foes.size() == 4, "a retry keeps the engines that are out")
 	_expect(s._beam_speed() * 260.0 < OpenSim.SIDEWAYS, "you can slide sideways faster than the beam turns")
+	s.start_over()
+
+
+## In space the ship keeps going when the thumb lifts, and pushing back stops it.
+func _check_drift(s: SpaceSim) -> void:
+	s.start_over()
+	s.stick = Vector2.UP
+	s.move = Vector2.UP
+	for i in 60:
+		s.p.safe = 9.0
+		s.step(TICK)
+	var going := s.speed.length()
+	s.move = Vector2.ZERO
+	for i in 120:
+		s.p.safe = 9.0
+		s.step(TICK)
+	_expect(going > 120.0 and s.speed.length() > going * 0.6, "it keeps drifting: %d, and %d two seconds later" % [going, s.speed.length()])
+	s.move = Vector2.DOWN
+	var ticks := 0
+	while s.speed.y < 0.0 and ticks < 300:
+		s.p.safe = 9.0
+		s.step(TICK)
+		ticks += 1
+	_expect(ticks < 90, "and pushing back stops it (%.1f seconds)" % (ticks / 60.0))
+	s.start_over()
+	s.speed = Vector2(900, 900)
+	for i in 300:
+		s.p.safe = 9.0
+		s.step(TICK)
+	_expect(Rect2(Vector2.ZERO, s.mission.open).has_point(Vector2(s.p.x, s.p.y)), "it can't drift off the map")
+	s.start_over()
+
+
+## Each ship's own ability, the rings in order, and the choice at the end
+func _check_training(s: Variant) -> void:
+	s.start_over()
+	s.rocks.clear()
+	s.stick = Vector2.UP
+	s.step(TICK)
+	s.use_button()
+	_expect(s.speed.length() > 250.0 and not s.button().ready, "the fast ship's boost works, and then recharges")
+	s.start_over()
+	var gates: Array = s.course().gates
+	s._place(gates[1].x, gates[1].y)
+	s._goals(TICK)
+	_expect(s.gate_at == 0, "rings only count in order")
+	s._place(gates[0].x, gates[0].y)
+	s._goals(TICK)
+	_expect(s.gate_at == 1, "and the next one counts when you fly through it")
+	s.supplied = 1
+	s._begin()
+	s.p.safe = 0.0
+	s.rocks.clear()
+	s._add_rock(Vector2(s.p.x, s.p.y), 24.0)
+	s.use_button()
+	s._step_rocks(TICK)
+	_expect(s.p.hp == Sim.HEALTH and s.rocks.is_empty(), "the shield smashes a rock and saves the ship")
+	s.shield = 0.0
+	s._add_rock(Vector2(s.p.x, s.p.y), 24.0)
+	s._step_rocks(TICK)
+	_expect(s.p.hp == Sim.HEALTH - 1, "without the shield, a rock costs one hit")
+	s.supplied = 2
+	s._begin()
+	s.gate_at = s.course().gates.size()
+	s._goals(TICK)
+	var there: Sim.Foe = s.foes[0]
+	s._place(there.x, there.y + 200.0)
+	s.use_button()
+	for i in 240:
+		s._step_mates(TICK)
+	_expect(there.gone or s.foes[0].hp < s.foes[0].max_hp, "the drones attack the closest target")
+	s._save()
+	s.retry()
+	_expect(s.supplied == 2 and s.ship == "shepherd", "a retry starts from the ship you were testing")
+	s.supplied = 3
+	s._begin()
+	s.speed = Vector2.ZERO
+	s._place(s.parked(1).x, s.parked(1).y)
+	for i in 120:
+		s._goals(TICK)
+	_expect(s.picked == "shield" and s.won_for > 0.0, "stopping at a ship picks it")
 	s.start_over()
 
 

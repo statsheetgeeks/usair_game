@@ -36,6 +36,7 @@ const KIND := {
 	"core": {"hp": 1050, "r": 46.0, "points": 4000, "ground": true},
 	"engine": {"hp": 320, "r": 27.0, "points": 1500, "ground": true},
 	"heart": {"hp": 850, "r": 46.0, "points": 6000, "ground": true},
+	"target": {"hp": 12, "r": 18.0, "points": 250},
 	"storm": {"hp": 1, "r": 30.0, "points": 0},
 	"transport": {"hp": 1, "r": 30.0, "points": 0},
 	"destroyer": {"hp": 34, "r": 26.0, "points": 800, "ground": true},
@@ -44,6 +45,6 @@ const KIND := {
 ## How each danger is named on the "Shot down" screen
 const BLAME := {
 	"scout": "enemy scouts", "twoseater": "two-seater gunners", "ace": "the ace",
-	"nest": "gun nests", "wasp": "small machines", "hive": "the carrier machine", "fort": "strongholds", "turret": "the enemy base's guns", "core": "the enemy base", "engine": "the Giant's guns", "heart": "the Giant's core", "beam": "the Giant's beam", "technical": "gun trucks", "flak": "artillery", "ram": "collisions", "val": "dive bombers", "bomb": "falling bombs",
+	"nest": "gun nests", "wasp": "small machines", "hive": "the carrier machine", "rock": "drifting rocks", "fort": "strongholds", "turret": "the enemy base's guns", "core": "the enemy base", "engine": "the Giant's guns", "heart": "the Giant's core", "beam": "the Giant's beam", "technical": "gun trucks", "flak": "artillery", "ram": "collisions", "val": "dive bombers", "bomb": "falling bombs",
 	"destroyer": "destroyers", "diver": "diving planes", "bunker": "strongpoints", "carrier": "the carrier's guns", "tank": "tanks", "sam": "missiles", "seeker": "guided missiles", "decoy": "missiles", "armor": "tank guns", "heat": "overheated engines", "mig": "MiGs on your tail", "balloon": "the guns around the balloons",
 }

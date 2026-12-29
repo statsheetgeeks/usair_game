@@ -89,12 +89,11 @@ func ready_to_strike() -> bool:
 	return orbit <= 0.0 and dead_for == 0.0 and won_for == 0.0
 
 
-## What the strike button says
-func strike_name() -> String:
-	return "HIT\nTHEIRS" if at_home() else "HELP\nOURS"
+func button() -> Dictionary:
+	return {"text": "HIT\nTHEIRS" if at_home() else "HELP\nOURS", "ready": ready_to_strike(), "left": orbit, "full": PASS}
 
 
-func strike() -> void:
+func use_button() -> void:
 	if not ready_to_strike():
 		return
 	orbit = PASS
