@@ -1,7 +1,7 @@
 // Draws every picture and sound used by the game. Run from this folder: node render.mjs
 // Needs Node.js and Playwright (npm install playwright). You only need this to change the art, not to play or build.
 import { createRequire } from 'node:module';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -11,6 +11,7 @@ const put = (file, url) => { const f = join(root, file); mkdirSync(dirname(f), {
 const browser = await chromium.launch(), page = await browser.newPage();
 await page.addScriptTag({ path: join(here, 'art.js') });
 await page.addScriptTag({ path: join(here, 'audio.js') });
+await page.addScriptTag({ path: join(here, 'front.js') });
 
 const pics = await page.evaluate(() => {
   const out = {}, base = ART.sprites('base'), snake = s => s.replace(/[A-Z]/g, c => '_' + c.toLowerCase());
@@ -35,6 +36,11 @@ const pics = await page.evaluate(() => {
   mono.getContext('2d').drawImage(base.player.white, 95, 106, 242, 220); out['art/icon/monochrome.png'] = mono.toDataURL();
   return out;
 });
+// The title page. Its two planes are 3D models, which hero.gd draws.
+Object.assign(pics, await page.evaluate(async font => {
+  document.fonts.add(await new FontFace('Slab', `url(data:font/ttf;base64,${font})`).load());
+  return { 'art/front/logo.png': FRONT.logo().toDataURL(), 'art/front/cloud.png': FRONT.cloud(7).toDataURL(), 'art/front/sky.webp': FRONT.sky().toDataURL('image/webp', .92) };
+}, readFileSync(join(root, 'fonts/AlfaSlabOne-Regular.ttf')).toString('base64')));
 for (const [f, url] of Object.entries(pics)) put(f, url);
 for (const n of await page.evaluate(() => SND.names)) { const { data, peak } = await page.evaluate(n => SND.render(n), n); put(`audio/${n}.wav`, data); console.log(n, 'peak', peak.toFixed(2)); }
 await browser.close();

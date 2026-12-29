@@ -2,7 +2,7 @@
 
 A vertical scrolling plane shooter for phones, made with [Godot](https://godotengine.org) 4.8. Android comes first and iPhone later.
 
-Chapters 1 to 8 and one bonus mission are playable from start to finish.
+All 40 missions are playable from start to finish: 10 chapters and 2 bonus missions.
 
 **Chapter 1: World War I, 1918**
 
@@ -112,6 +112,10 @@ Every mission is open from the start while the game is being tested. A Mission O
 
 **Difficulty** is picked on that page. Finishing a mission on one level unlocks the next level for that mission.
 
+**The title page** has a **Play** button that opens the next mission of the story: every mission on Easy, then every mission on Medium, then every mission on Hard. **Missions** lists them by chapter. Finishing a mission on Easy unlocks the next one. **Progress** shows how many of the 3 objectives are done for every mission and difficulty, and locked ones are gray.
+
+**To test any mission**, open **Progress** and press **Testing: open every mission**. Press it again to go back to story order. The button is only in debug copies, so players who get a release copy never see it.
+
 | | Easy | Medium | Hard |
 | --- | --- | --- | --- |
 | Number of enemies | normal | +15% | +30% |
@@ -179,14 +183,20 @@ To switch, change `"generic"` to `"historic"` in `scripts/art.gd`. To make a new
 - `scripts/sim.gd` holds the rules. It doesn't draw anything.
 - `scripts/open_sim.gd` adds flying in every direction, only for missions whose file sets `open` (the size of the map). It has the flying, the camera and the flying enemies, and builds only on `sim.gd`, so it can be reused in another game. `open_siege.gd`, `open_bases.gd` and `open_giant.gd` add the goals of missions 2 to 4 in chapter 9.
 - `scripts/open_space.gd` adds drifting and the ships' abilities. `open_training.gd`, `open_contact.gd`, `open_moon.gd` and `open_team.gd` add the goals of the bonus and chapter 10.
-- `scripts/view.gd` draws the battlefield, `scripts/screens.gd` the score and menus, and `scripts/sound.gd` plays the sounds.
+- `scripts/view.gd` draws the battlefield, `scripts/screens.gd` the score and menus, `scripts/front.gd` the picture on the title page, and `scripts/sound.gd` plays the sounds.
 - `scripts/main.gd` connects them and handles touch, pausing and saving.
-- `tools/art-source` has the code that draws every picture and sound. It is only needed to redraw them.
+- `tools/art-source` has the code that draws every picture and sound. It is only needed to redraw them. The planes on the title page are 3D models in `hero.gd`, which Godot turns into pictures (the command is at the top of the file).
 
 To check that every mission can still be finished on every difficulty and the 3-hit rule holds (add `-- 05` to check only mission file 05):
 
 ```
 godot --headless --path . --script res://tests/check_mission.gd
+```
+
+To check that missions unlock in order and that Play and Next lead to the right place:
+
+```
+godot --headless --path . --script res://tests/check_progress.gd
 ```
 
 ## Before the Play Store
