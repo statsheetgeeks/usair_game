@@ -29,7 +29,7 @@ func _check_mission(path: String) -> void:
 func _fly(path: String, level: Dictionary) -> void:
 	print("%s, %s" % [path, level.name])
 	var ended := [""]
-	var sim := Sim.new(load(path).new())
+	var sim := OpenSim.pick(load(path).new())
 	sim.level = level
 	var m := sim.mission
 	_expect(m.intro != "" and not m.objectives.is_empty() and not m.guide.is_empty(), "the Mission Objective page is filled in")
@@ -133,6 +133,8 @@ func _fly(path: String, level: Dictionary) -> void:
 		_check_frame(sim)
 	if m.throttle:
 		_check_throttle(sim)
+	if sim is OpenSim:
+		_check_open(sim)
 	if m.grid:
 		_check_calls(sim)
 	if m.share:
@@ -234,6 +236,52 @@ func _check_missiles(sim: Sim) -> void:
 			sim._step_seekers(TICK)
 		_expect((sim.p.hp < Sim.HEALTH) != dodge, "a guided missile %s" % ("can be dodged" if dodge else "hits a plane that flies straight on"))
 	sim.start_over()
+
+
+## An open map: faster nose first, no way off the map, and crews that load only while they are guarded.
+func _check_open(s: OpenSim) -> void:
+	var far := {}
+	for way: Vector2 in [Vector2.UP, Vector2.RIGHT, Vector2.DOWN]:
+		s.start_over()
+		s.roam_wait = 999.0
+		s.stick = Vector2.UP
+		s.move = way
+		var from := Vector2(s.p.x, s.p.y)
+		for i in 60:
+			s.step(TICK)
+		far[way] = from.distance_to(Vector2(s.p.x, s.p.y))
+	_expect(far[Vector2.UP] > far[Vector2.RIGHT] and far[Vector2.RIGHT] > far[Vector2.DOWN] and far[Vector2.DOWN] > 40.0, "it flies %d ahead, %d sideways and %d backward in a second" % far.values())
+	for way: Vector2 in [Vector2(-1, -1), Vector2(1, 1)]:
+		s.start_over()
+		s.move = way
+		for i in 60 * 14:
+			s.p.safe = 9.0
+			s.step(TICK)
+		_expect(Rect2(Vector2.ZERO, s.mission.open).has_point(Vector2(s.p.x, s.p.y)), "the plane can't leave the map")
+		var on := Vector2(s.p.x, s.p.y) - s.cam
+		_expect(on.x > 20.0 and on.x < Sim.W - 20.0 and on.y > 60.0 and on.y < s.height - 60.0, "and it stays on the screen in the corner")
+	s.start_over()
+	s.stick = Vector2.ZERO
+	s.move = Vector2.RIGHT
+	for i in 60:
+		s.step(TICK)
+	_expect(absf(angle_difference(s.p.aim, PI / 2.0)) < 0.1, "with one thumb, the nose follows the flight")
+	s.start_over()
+	s.move = Vector2.ZERO
+	var k := s.crews[1]
+	s._place(k.x + OpenSim.HOVER + 30.0, k.y)
+	s._step_crews(1.0)
+	_expect(k.film == 0.0, "a crew doesn't load while you are away")
+	s._place(k.x + 60.0, k.y)
+	for i in ceili(OpenSim.LOAD_TIME) + 1:
+		s._step_crews(1.0)
+	_expect(k.fed and s.supplied == 1, "it loads while you hover, and any crew can be first")
+	s.retry()
+	_expect(s.crews[1].fed and not s.crews[0].fed and s.supplied == 1 and Vector2(s.p.x, s.p.y).distance_to(Vector2(k.x, k.y)) < 90.0, "a retry keeps the crews that are out")
+	for i in OpenSim.CREW_HP:
+		s._hit_crew(s.crews[0])
+	_expect(s.failed != "", "losing a crew fails the mission")
+	s.start_over()
 
 
 ## No bomb falls until the team confirms the square, and a correction cancels it.
@@ -607,6 +655,9 @@ func _check_levels() -> void:
 
 
 func _pilot(sim: Sim, ticks: int) -> void:
+	if sim is OpenSim:
+		TestPilot.roam(sim)
+		return
 	var to := TestPilot.plan(sim, ticks)
 	sim.steer = Vector2.ZERO
 	var go := (to - Vector2(sim.p.x, sim.p.y)).limit_length(5.0)

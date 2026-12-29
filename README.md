@@ -83,6 +83,14 @@ The chapter ends with a page about Hiroshima and Nagasaki. There is nothing to p
 | 2. Shared Eyes | Keep threats inside your circle to mark them for the strike planes behind you |
 | 3. The Quiet Way Home | Invented. Press **DRONE** to send a drone that draws radar away and strikes |
 
+**Chapter 9: The future** (being tried out, one mission so far)
+
+| Mission | What's new |
+| --- | --- |
+| 1. Open Sky | Invented. The plane flies in every direction over a map that goes left and right too. Guard three rescue crews, in any order |
+
+Open Sky uses both thumbs. The left thumb moves the plane, fastest nose first, slower sideways and slowest backward. The right thumb turns the nose, and the guns fire wherever it points. Lift the right thumb and the nose follows the flight.
+
 Every mission is open from the start while the game is being tested. A Mission Objective page comes before each one, with the story, what to do, how to fly it, and whether your bullets can hurt your own side.
 
 **Difficulty** is picked on that page. Finishing a mission on one level unlocks the next level for that mission.
@@ -104,7 +112,7 @@ After being shot down, you restart at the last checkpoint with full health on ev
 3. In Godot's Project Manager, click **Import**, choose the `project.godot` file in the unzipped folder, and open it. The first time takes a minute while Godot prepares the pictures and sounds.
 4. Press **F5** (**Cmd+B** on a Mac), or the play button at the top right.
 
-Drag with the mouse to fly, or use the arrow keys. **P** pauses. **Space** is the extra button: it works the red button in missions that have one, sends your wingman in Meuse-Argonne, and aims at the nearest enemy in Black Thursday.
+Drag with the mouse to fly, or use the arrow keys. **P** pauses. **Space** is the extra button: it works the red button in missions that have one, sends your wingman in Meuse-Argonne, and aims at the nearest enemy in Black Thursday and Open Sky.
 
 ## Put it on an Android phone from Godot
 
@@ -152,6 +160,7 @@ To switch, change `"generic"` to `"historic"` in `scripts/art.gd`. To make a new
 ## How it fits together
 
 - `scripts/sim.gd` holds the rules. It doesn't draw anything.
+- `scripts/open_sim.gd` adds flying in every direction, only for missions whose file sets `open` (the size of the map).
 - `scripts/view.gd` draws the battlefield, `scripts/screens.gd` the score and menus, and `scripts/sound.gd` plays the sounds.
 - `scripts/main.gd` connects them and handles touch, pausing and saving.
 - `tools/art-source` has the code that draws every picture and sound. It is only needed to redraw them.

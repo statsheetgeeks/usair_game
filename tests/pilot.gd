@@ -66,6 +66,26 @@ static func plan(sim: Sim, ticks: int) -> Vector2:
 	return _dodge(sim, to)
 
 
+## On an open map: go to the nearest crew, circle it, and point the nose at the closest enemy.
+static func roam(s: OpenSim) -> void:
+	var here := Vector2(s.p.x, s.p.y)
+	var crew: OpenSim.Crew = null
+	for k in s.crews:
+		if not k.fed and (crew == null or here.distance_to(Vector2(k.x, k.y)) < here.distance_to(Vector2(crew.x, crew.y))):
+			crew = k
+	s.move = Vector2.ZERO
+	if crew:
+		var to := Vector2(crew.x, crew.y) + Vector2.from_angle(s.elapsed * 0.9) * 70.0 - here
+		s.move = to.limit_length(40.0) / 40.0
+	var mark: Sim.Foe = null
+	for f in s.foes:
+		if mark == null or here.distance_to(Vector2(f.x, f.y)) < here.distance_to(Vector2(mark.x, mark.y)):
+			mark = f
+	s.stick = Vector2.ZERO
+	if mark and here.distance_to(Vector2(mark.x, mark.y)) < 420.0:
+		s.stick = (Vector2(mark.x, mark.y) - here).normalized()
+
+
 ## Cut across the path of a guided missile that is close.
 static func _dodge(sim: Sim, to: Vector2) -> Vector2:
 	for s in sim.seekers:
