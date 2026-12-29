@@ -340,6 +340,7 @@ var level := LEVELS[0]:  ## the difficulty being flown
 		_reinforce()
 var extra: Array[int] = []  ## for each wave, how many enemies this difficulty adds
 var height := 640.0
+var clear_top := 140.0  ## how far down the score and the messages under it reach
 var calm := false       ## true when the phone asks for less motion: no shaking or freezing
 var steer := Vector2.ZERO
 var action := false     ## the extra button is being held
@@ -2166,7 +2167,7 @@ func _row_above() -> float:
 ## The place the team wants hit now: the oldest call that is still open
 func called() -> Foe:
 	for f in foes:
-		if f.called and not f.gone and f.y > 140.0:   # clear of the box that names it
+		if f.called and not f.gone and f.y > clear_top:   # clear of the box that names it
 			return f
 	return null
 
