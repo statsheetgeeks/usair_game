@@ -89,6 +89,7 @@ var _won_score: Label
 var _won_best: Label
 var _medals: VBoxContainer
 var _fade: Tween
+var _top := 0.0                    ## the height of the camera cutout
 
 
 func setup(missions: Array[Mission], chapters: Array, tune: Dictionary, sound_on: bool) -> void:
@@ -214,8 +215,8 @@ func brief(m: Mission) -> void:
 	_hint.anchor_bottom = _hint.anchor_top
 	_hint.grow_vertical = Control.GROW_DIRECTION_END if high else Control.GROW_DIRECTION_BEGIN
 	if high:
-		_hint.offset_top = 120.0
-		_hint.offset_bottom = 120.0
+		_hint.offset_top = _top + 72.0
+		_hint.offset_bottom = _top + 72.0
 
 
 ## Change what the red button says during a mission.
@@ -279,6 +280,10 @@ func fit(side: float, top: float) -> void:
 	_frame.offset_left = side
 	_frame.offset_right = -side
 	_hud.offset_top = 10.0 + top
+	_top = top
+	if _hint.anchor_top == 0.0:
+		_hint.offset_top = _top + 72.0
+		_hint.offset_bottom = _top + 72.0
 	_brief_top.custom_minimum_size.y = top
 
 

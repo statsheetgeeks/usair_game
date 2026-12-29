@@ -55,6 +55,7 @@ var level := 0                   ## the difficulty the player last picked, as a 
 var best: Array = []             ## for each mission, the best score at each difficulty
 var medals: Array = []           ## for each mission and difficulty: [finished, special goal, 1 hit or none]
 var sound_on := true
+var test_cutout := 0.0           ## tests set this to stand in for a phone's camera cutout
 var _space := false              ## the space bar is held
 var _just_opened := -1           ## the difficulty the last win unlocked, or -1
 var _finger := -1                ## the finger flying the plane
@@ -297,7 +298,10 @@ func _fit() -> void:
 	if OS.has_feature("mobile"):
 		var window := DisplayServer.window_get_size()
 		top = DisplayServer.get_display_safe_area().position.y * size.y / maxf(1.0, window.y)
-	view.bar_y = 62.0 + top
+	if test_cutout > 0.0:
+		top = test_cutout
+	view.bar_y = 64.0 + top
+	sim.clear_top = view.bar_y + 80.0
 	screens.fit(view.position.x, top)
 
 

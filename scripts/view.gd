@@ -259,18 +259,18 @@ func _draw_call(now: float) -> void:
 		return
 	_plain()
 	var goal := sim.called()
-	var box := Rect2(96, 62, 168, 46)
+	var box := Rect2(96, bar_y, 168, 46)
 	draw_rect(box, Color("14283c", 0.92))
 	draw_rect(box, Color(1, 1, 1, 0.5), false, 1.5)
 	if goal == null:
-		_text("Stand by", 180.0, 91.0, 20, 1.0)
+		_text("Stand by", 180.0, bar_y + 29.0, 20, 1.0)
 		return
 	var sure := goal.known >= 1.0
-	_text(("Cleared: %s" if sure else "Target: %s") % sim.square(goal.x, goal.y), 180.0, 87.0, 22, 1.0)
+	_text(("Cleared: %s" if sure else "Target: %s") % sim.square(goal.x, goal.y), 180.0, bar_y + 25.0, 22, 1.0)
 	var k := clampf(goal.left / goal.full, 0.0, 1.0)
 	var col := RED if k < 0.3 else Color("ffd257") if k < 0.6 else Color("9fe07a")
-	draw_rect(Rect2(108, 96, 144, 5), Color(1, 1, 1, 0.2))
-	draw_rect(Rect2(108, 96, 144 * k, 5), col if k > 0.3 or fmod(now * 4.0, 1.0) < 0.6 else Color.WHITE)
+	draw_rect(Rect2(108, bar_y + 34.0, 144, 5), Color(1, 1, 1, 0.2))
+	draw_rect(Rect2(108, bar_y + 34.0, 144 * k, 5), col if k > 0.3 or fmod(now * 4.0, 1.0) < 0.6 else Color.WHITE)
 	if sure:
 		draw_arc(Vector2(goal.x, goal.y), 41.0, 0, TAU, 48, Color("9fe07a"), 4.0, true)
 
