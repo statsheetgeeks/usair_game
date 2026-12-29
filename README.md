@@ -126,6 +126,12 @@ Every mission is open from the start while the game is being tested. A Mission O
 
 After being shot down, you restart at the last checkpoint with full health on every level.
 
+**Lives** are used on Medium and Hard. A player has 5, loses one when a mission fails, and gets one back every 15 minutes, or by watching an ad. Easy never uses lives.
+
+**Second chance:** once a flight, a player who was shot down can watch an ad to keep flying from the same place. It saves the life too. Missions that end on real deaths don't offer it.
+
+**Ads between chapters** play after chapters 1, 2, 4, 5, 8 and 9, the first time each is finished on a difficulty. With no internet the game goes on without ads.
+
 ## Open the game on your computer
 
 1. Check your Godot version. It is shown in the Project Manager, the first window Godot opens. You need **4.8 or newer**, the standard version rather than the .NET one. [Download it here](https://godotengine.org/download).
@@ -142,17 +148,18 @@ You do this setup once. After that, one click sends the latest version to your p
 **On your computer**
 
 1. In Godot, open the **Project** menu and choose **Setup Android Build...**. Say yes when it offers to download the Java and Android tools.
-2. If Godot says export templates are missing, open **Editor > Manage Export Templates** and click **Download and Install**.
+2. In the **Project** menu, choose **Install Android Build Template...**, then **Project > Tools > AdMob Manager** and download the Android files if they are missing. The ads need both.
+3. If Godot says export templates are missing, open **Editor > Manage Export Templates** and click **Download and Install**.
 
 **On your phone**
 
-3. Open **Settings > About phone** and tap **Build number** seven times. This turns on Developer options.
-4. Open **Developer options** (often under **Settings > System**) and turn on **USB debugging**.
-5. Connect the phone to the computer with a USB cable, and tap **Allow** when the phone asks.
+4. Open **Settings > About phone** and tap **Build number** seven times. This turns on Developer options.
+5. Open **Developer options** (often under **Settings > System**) and turn on **USB debugging**.
+6. Connect the phone to the computer with a USB cable, and tap **Allow** when the phone asks.
 
 **Back in Godot**
 
-6. A remote deploy button appears near the play button at the top right. Click it and pick your phone. The game installs and starts.
+7. A remote deploy button appears near the play button at the top right. Click it and pick your phone. The game installs and starts.
 
 If Godot says **Could not install to device**, an older copy of US Air made on another computer is still on the phone. Uninstall it and try again. Uninstalling erases your best score.
 
@@ -167,6 +174,9 @@ If Godot says **Could not install to device**, an older copy of US Air made on a
 | How strong each enemy is and what it scores | `scripts/enemies.gd` |
 | Plane handling, rate of fire, the 3-hit limit | the top of `scripts/sim.gd` |
 | The page that closes chapter 3 | `CLOSING` in `scripts/screens.gd` |
+| Lives: how many, how fast they come back, which difficulties are free | the top of `scripts/lives.gd` |
+| Which chapters end with an ad | `AD_AFTER` in `scripts/main.gd` |
+| Missions with no ads because of real deaths | `solemn` in the mission's file |
 | Plane markings | `MARKINGS` in `scripts/art.gd` |
 
 ### Plane markings
@@ -184,6 +194,7 @@ To switch, change `"generic"` to `"historic"` in `scripts/art.gd`. To make a new
 - `scripts/open_sim.gd` adds flying in every direction, only for missions whose file sets `open` (the size of the map). It has the flying, the camera and the flying enemies, and builds only on `sim.gd`, so it can be reused in another game. `open_siege.gd`, `open_bases.gd` and `open_giant.gd` add the goals of missions 2 to 4 in chapter 9.
 - `scripts/open_space.gd` adds drifting and the ships' abilities. `open_training.gd`, `open_contact.gd`, `open_moon.gd` and `open_team.gd` add the goals of the bonus and chapter 10.
 - `scripts/view.gd` draws the battlefield, `scripts/screens.gd` the score and menus, `scripts/front.gd` the picture on the title page, and `scripts/sound.gd` plays the sounds.
+- `scripts/lives.gd` counts the lives, and `scripts/ads.gd` loads and shows the ads with the add-on in `addons/admob` (by Poing Studios, MIT license).
 - `scripts/main.gd` connects them and handles touch, pausing and saving.
 - `tools/art-source` has the code that draws every picture and sound. It is only needed to redraw them. The planes on the title page are 3D models in `hero.gd`, which Godot turns into pictures (the command is at the top of the file).
 
@@ -199,7 +210,15 @@ To check that missions unlock in order and that Play and Next lead to the right 
 godot --headless --path . --script res://tests/check_progress.gd
 ```
 
+To check lives, the second chance and where ads play:
+
+```
+godot --headless --path . --script res://tests/check_lives.gd
+```
+
 ## Before the Play Store
+
+The ads are Google's test ads, which earn nothing. For real ones, make an AdMob account, put its ad unit IDs in `scripts/ads.gd` with `TESTING` set to `false`, and its app ID in **Project Settings > Admob**. In AdMob, also set up the European privacy message, which `ads.gd` shows on its own. Players who saw it must be able to change their answer later, and the game has no button for that yet.
 
 Google Play needs a different file type (AAB) and a private signing key. Keep that key out of this repository: `.gitignore` already skips key files. The app's permanent ID is set to `com.statsheetgeeks.usair` in `export_presets.cfg`, and it can't be changed after the first release.
 

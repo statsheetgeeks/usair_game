@@ -21,6 +21,7 @@ func _init() -> void:
 	]
 	won_title = "Home, for some"
 	won_text = "Sixty bombers were shot down that day, and about 600 men were lost. The raids deep into Germany stopped until fighters could go with the bombers all the way."
+	solemn = true
 	goal = "bombers"
 	goal_label = "Bombers"
 	plane = "b17"

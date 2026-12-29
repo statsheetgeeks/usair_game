@@ -20,6 +20,7 @@ func _init() -> void:
 	]
 	won_title = "The supplies get through"
 	won_text = "The first 34 P-38s landed on Leyte on October 27, 1944, a week after the troops. Their pilots spent the weeks that followed defending the ships and the men ashore."
+	solemn = true
 	goal = "ships"
 	goal_label = "Ships safe"
 	plane = "p38"

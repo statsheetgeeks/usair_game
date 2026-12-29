@@ -22,6 +22,7 @@ func _init() -> void:
 	]
 	won_title = "The peace talks resume"
 	won_text = "15 B-52s were lost in 11 nights of bombing. North Vietnam counted 1,624 civilians killed. A peace agreement was signed on January 27, 1973, and 591 American prisoners of war came home."
+	solemn = true
 	goal = "bombers"
 	goal_label = "B-52s safe"
 	jet = true

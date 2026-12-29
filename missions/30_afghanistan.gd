@@ -21,6 +21,7 @@ func _init() -> void:
 	]
 	won_title = "The team is safe"
 	won_text = "Checking matters. On December 5, 2001, a B-52 was sent the wrong coordinates. Its bomb hit an American and Afghan position and killed 3 Americans and 10 Afghans. The war went on until 2021, and tens of thousands of Afghan civilians were killed in it."
+	solemn = true
 	goal = "calls"
 	goal_label = "Targets hit"
 	jet = true

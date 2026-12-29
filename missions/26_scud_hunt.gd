@@ -21,6 +21,7 @@ func _init() -> void:
 	]
 	won_title = "A quiet night, for now"
 	won_text = "Aircrews reported about 80 launchers destroyed, but a later Air Force study couldn't confirm any. The hunt still kept launchers moving and hiding. On February 25, a Scud hit a barracks in Dhahran, Saudi Arabia, and killed 28 Americans."
+	solemn = true
 	goal = "scuds"
 	goal_label = "Launchers"
 	supplies_needed = 6

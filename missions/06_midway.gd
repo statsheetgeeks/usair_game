@@ -20,6 +20,7 @@ func _init() -> void:
 	]
 	won_title = "You held your line"
 	won_text = "Two of the four B-26s made it back to Midway, both too badly damaged to fly again. Navy dive bombers struck the carriers later that morning."
+	solemn = true
 	goal = "runs"
 	goal_label = "Good runs"
 	plane = "b26"

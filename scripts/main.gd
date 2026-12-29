@@ -53,6 +53,16 @@ const CHAPTERS := ["Chapter 1\nWorld War I, 1918", "Chapter 2\nWorld War II, 194
 	"Chapter 9\nThe future: any direction",
 	"Bonus\nSpace training",
 	"Chapter 10\nThe Space Force and the invaders"]
+## A full-screen ad plays after these missions, each the last of its chapter. The other chapters end on real
+## deaths, or right after another ad, so they have none.
+const AD_AFTER := [
+	"res://missions/04_meuse_argonne.gd",
+	"res://missions/07_guadalcanal.gd",
+	"res://missions/15_mig_alley.gd",
+	"res://missions/18_blackbird.gd",
+	"res://missions/32_quiet_way_home.gd",
+	"res://missions/36_the_giant.gd",
+]
 const THUMB := 46.0             ## how far a thumb slides for full speed on an open map
 const TICK := 1.0 / 60.0
 
@@ -70,6 +80,11 @@ var sound_on := true
 var test_cutout := 0.0           ## tests set this to stand in for a phone's camera cutout
 var ability := "boost"           ## the ship picked in the space training: boost, shield or drones
 var open_all := false            ## every mission and difficulty can be flown, for testing
+var lives := Lives.new()
+var endless := false             ## lives never run out, for testing
+var _chanced := false            ## the second chance of this flight has been used
+var _ad_due := false             ## an ad plays before the next mission
+var _busy := false               ## an ad is on the screen
 var _space := false              ## the space bar is held
 var _just_opened := -1           ## the difficulty the last win unlocked, or -1
 var _finger := -1                ## the finger flying the plane
@@ -79,6 +94,7 @@ var _taps := {}                  ## where and when each finger touched down
 @onready var view: Node2D = $View
 @onready var screens: CanvasLayer = $Screens
 @onready var sound: Node = $Sound
+@onready var ads: Node = $Ads
 
 
 func _ready() -> void:
@@ -104,6 +120,11 @@ func _ready() -> void:
 		open_all = not open_all
 		_save()
 		_refresh())
+	screens.endless_toggled.connect(func() -> void:
+		endless = not endless
+		_save()
+		_refresh())
+	screens.second_chance.connect(_on_second_chance)
 	screens.replay.connect(_on_replay)
 	screens.level_chosen.connect(_on_level_chosen)
 	screens.fly.connect(_on_fly)
@@ -169,7 +190,7 @@ func next_up() -> Array:
 
 
 func _refresh() -> void:
-	screens.show_progress(missions, medals, range(missions.size()).map(open_levels), next_up(), open_all)
+	screens.show_progress(missions, medals, range(missions.size()).map(open_levels), next_up(), open_all, endless)
 
 
 ## Fly the chosen mission at this difficulty.
@@ -184,7 +205,24 @@ func _on_level_chosen(l: int) -> void:
 	_save()
 
 
+## Whether the player can take off: Easy is always free, and the rest needs a life.
+func may_fly() -> bool:
+	return not Lives.used_on(sim.level) or lives.count > 0 or endless and OS.is_debug_build()
+
+
+func _show_lives() -> void:
+	lives.refill()
+	var text := lives.text()
+	if endless and OS.is_debug_build():
+		text = "Testing: lives never run out."
+	elif not Lives.used_on(sim.level):
+		text = "%s doesn't use lives." % sim.level.name
+	screens.show_lives(text, may_fly(), ads.ready_for("reward"))
+
+
 func _physics_process(_dt: float) -> void:
+	if state in [State.BRIEF, State.LOST]:
+		_show_lives()
 	if state == State.PLAY:
 		sim.steer = _keys()
 		if _space and (sim.mission.turrets or sim is OpenSim):
@@ -347,7 +385,9 @@ func _notification(what: int) -> void:
 			if state == State.PLAY:
 				pause()
 		NOTIFICATION_WM_GO_BACK_REQUEST:   # Android's back button or swipe
-			if state == State.TITLE:
+			if _busy:
+				pass
+			elif state == State.TITLE:
 				get_tree().quit()
 			elif state in [State.MISSIONS, State.PROGRESS]:
 				screens.home.emit()
@@ -431,6 +471,13 @@ func _on_play() -> void:
 ## After Leyte comes the page that closes chapter 3, after the last mission the story on the next difficulty,
 ## and otherwise the next mission.
 func _on_next() -> void:
+	if _busy:
+		return
+	if _ad_due:
+		_ad_due = false
+		_busy = true
+		await ads.play("break")
+		_busy = false
 	if state == State.CLOSING:
 		_on_chosen(MISSIONS.find(CLOSING_AFTER) + 1)
 	elif MISSIONS[current] == CLOSING_AFTER:
@@ -449,13 +496,48 @@ func _on_replay() -> void:
 
 
 func _on_fly() -> void:
+	if not may_fly():
+		_earn_life()
+		return
+	_chanced = false
 	sim.start_over()
 	_show(State.PLAY)
 
 
 func _on_again() -> void:
+	if not may_fly():
+		_earn_life()
+		return
 	sim.retry()
 	_show(State.PLAY)
+
+
+## The player watches an ad for a life.
+func _earn_life() -> void:
+	if await _reward():
+		lives.add()
+		_save()
+
+
+## The player watches an ad to keep flying from the place they were shot down. That also gives the life back.
+func _on_second_chance() -> void:
+	if state != State.LOST or not await _reward():
+		return
+	_chanced = true
+	if Lives.used_on(sim.level):
+		lives.add()
+		_save()
+	sim.fly_on()
+	_show(State.PLAY)
+
+
+func _reward() -> bool:
+	if _busy:
+		return false
+	_busy = true
+	var earned: bool = await ads.play("reward")
+	_busy = false
+	return earned
 
 
 func _on_hint(hint: Dictionary) -> void:
@@ -464,7 +546,11 @@ func _on_hint(hint: Dictionary) -> void:
 
 
 func _on_lost(blame: String) -> void:
-	screens.fill_lost(sim, blame)
+	if Lives.used_on(sim.level) and may_fly() and not (endless and OS.is_debug_build()):
+		lives.lose()
+		_save()
+	screens.fill_lost(sim, blame, sim.failed == "" and not _chanced and not sim.mission.solemn)
+	_show_lives()
 	_show(State.LOST)
 
 
@@ -481,9 +567,10 @@ func _on_won() -> void:
 	_just_opened = l + 1 if first and l + 1 < Sim.LEVELS.size() else -1
 	_save()
 	_refresh()
+	_ad_due = MISSIONS[current] in AD_AFTER and (first or open_all and OS.is_debug_build()) and ads.ready_for("break")
 	screens.fill_won(sim, best[current][l], record,
 		Sim.LEVELS[_just_opened].name if _just_opened >= 0 else "",
-		"Continue" if MISSIONS[current] == CLOSING_AFTER or current == missions.size() - 1 else "Next mission")
+		"Continue" if MISSIONS[current] == CLOSING_AFTER or current == missions.size() - 1 else "Next chapter" if _ad_due else "Next mission", _ad_due)
 	_show(State.WON)
 
 
@@ -505,6 +592,9 @@ func _load() -> void:
 		sound_on = f.get_value("settings", "sound", true)
 		open_all = f.get_value("settings", "open_all", false)
 		ability = f.get_value("settings", "ability", ability)
+		endless = f.get_value("settings", "endless", false)
+		lives.count = clampi(f.get_value("lives", "count", Lives.MOST), 0, Lives.MOST)
+		lives.since = f.get_value("lives", "since", 0.0)
 		for k: String in tune:
 			tune[k] = f.get_value("tune", k, tune[k])
 	sound.set_on(sound_on)
@@ -520,6 +610,9 @@ func _save() -> void:
 	f.set_value("settings", "sound", sound_on)
 	f.set_value("settings", "ability", ability)
 	f.set_value("settings", "open_all", open_all)
+	f.set_value("settings", "endless", endless)
+	f.set_value("lives", "count", lives.count)
+	f.set_value("lives", "since", lives.since)
 	for k: String in tune:
 		f.set_value("tune", k, tune[k])
 	f.save(SAVE)

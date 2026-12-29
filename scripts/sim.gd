@@ -457,6 +457,18 @@ func retry() -> void:
 	reset(checkpoint, keep)
 
 
+## A second chance: fly on from right here with a full repair, and a few seconds in which nothing can hurt you.
+func fly_on() -> void:
+	dead_for = 0.0
+	hurt_by = {}
+	fire.clear()
+	shells.clear()
+	seekers = seekers.filter(func(m: Seeker) -> bool: return m.ours)
+	p.hp = HEALTH
+	p.heat = 0.0
+	p.safe = 4.0
+
+
 func reset(cp := 0, keep := {}) -> void:
 	checkpoint = cp
 	time = mission.checkpoints[cp]

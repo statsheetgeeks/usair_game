@@ -21,6 +21,7 @@ func _init() -> void:
 	]
 	won_title = "All targets reported"
 	won_text = "F-22s hit an Islamic State command building that night and covered other planes. Elsewhere, villagers told Human Rights Watch that American cruise missiles killed at least 7 civilians. The campaign lasted years, and many more civilians were killed."
+	solemn = true
 	goal = "targets"
 	goal_label = "Posts hit"
 	supplies_needed = 4

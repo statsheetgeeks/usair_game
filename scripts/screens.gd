@@ -18,6 +18,8 @@ signal missions_opened
 signal progress_opened
 signal home
 signal testing_toggled
+signal endless_toggled
+signal second_chance
 
 const NAVY := Color("14314f")
 const RED := Color("c8322b")
@@ -65,6 +67,12 @@ var _closing_pick: Button
 var _rows: Array[Control] = []     ## one line for each mission on the progress page
 var _total: Label
 var _testing: Button
+var _endless: Button
+var _lives: Array[Label] = []       ## the line about lives on the Mission Objective page and after a loss
+var _chance: Button
+var _chance_offered := false
+var _again_text := ""
+var _ad_note: Label
 var _progress_scroll: ScrollContainer
 var _brief_title: Label
 var _brief_date: Label
@@ -130,7 +138,9 @@ func setup(missions: Array[Mission], chapters: Array, tune: Dictionary, sound_on
 	_lost_title = _heading(lost, "Shot down", 32)
 	_lost_why = _text(lost, "")
 	_lost_help = _text(lost, "")
+	_lives.append(_lives_line(lost))
 	_again = _button(lost, "Fly again", again.emit)
+	_chance = _button(lost, "Watch an ad to keep flying from here", second_chance.emit, true)
 	_button(lost, "All missions", menu.emit, true)
 
 	var won := _panel("won")
@@ -144,6 +154,7 @@ func setup(missions: Array[Mission], chapters: Array, tune: Dictionary, sound_on
 	_unlocked = _text(won, "")
 	_unlocked.add_theme_font_override("font", _bold)
 	_unlocked.add_theme_color_override("font_color", Color.WHITE)
+	_ad_note = _text(won, "An ad plays before the next chapter.")
 	_next = _button(won, "Next mission", next.emit)
 	var pair := HBoxContainer.new()
 	pair.add_theme_constant_override("separation", 10)
@@ -229,7 +240,7 @@ func show_chapter(c: int) -> void:
 
 ## Bring the title page, the mission list and the progress page up to date. open holds how many
 ## difficulties can be flown for each mission, and next is the one Play leads to: [mission, difficulty].
-func show_progress(missions: Array[Mission], earned: Array, open_levels: Array, next: Array, everything: bool) -> void:
+func show_progress(missions: Array[Mission], earned: Array, open_levels: Array, next: Array, everything: bool, endless: bool) -> void:
 	_play_note.text = "Next: %s on %s" % [missions[next[0]].name, Sim.LEVELS[next[1]].name]
 	var done := 0
 	for i in _picks.size():
@@ -249,7 +260,8 @@ func show_progress(missions: Array[Mission], earned: Array, open_levels: Array, 
 		_rows[i].queue_redraw()
 	_lock(_closing_pick, open_levels[CLOSING.after + 1] == 0)
 	_total.text = "%d of %d objectives completed" % [done, _picks.size() * Sim.LEVELS.size() * 3]
-	_testing.text = "Testing: every mission is open" if everything else "Testing: open every mission"
+	_testing.text = "All missions: " + ("on" if everything else "off")
+	_endless.text = "Endless lives: " + ("on" if endless else "off")
 
 
 func _lock(b: Button, locked: bool) -> void:
@@ -321,19 +333,33 @@ func hint(text: String) -> void:
 	_fade.tween_property(_hint, "modulate:a", 0.0, 0.25)
 
 
-func fill_lost(sim: Sim, blame: String) -> void:
+## Keep the line about lives up to date. Without a life, the button to fly offers an ad for one instead.
+func show_lives(text: String, may_fly: bool, ad: bool) -> void:
+	for l in _lives:
+		l.text = text
+	_fly.text = "Fly" if may_fly else "Watch an ad for a life" if ad else "No lives left"
+	_again.text = _again_text if may_fly else "Watch an ad for a life" if ad else "No lives left"
+	for b: Button in [_fly, _again]:
+		b.disabled = not may_fly and not ad
+	_chance.visible = _chance_offered and ad
+
+
+## chance is whether the player may watch an ad to keep flying from here.
+func fill_lost(sim: Sim, blame: String, chance: bool) -> void:
+	_chance_offered = chance
 	_lost_why.text = "Most of the damage came from %s." % blame
 	if sim.failed != "":
 		_lost_why.text = sim.failed
 	_lost_title.text = "Shot down" if sim.failed == "" else "Mission failed"
 	_lost_help.visible = not sim.mission.unarmed or sim.mission.pace > 1.0
 	_lost_help.text = "Enemy bullets will be a little slower next time." if sim.tries <= 2 else "Enemy bullets will stay slower until you finish."
-	_again.text = "Fly again from the checkpoint" if sim.checkpoint > 0 else "Fly again"
+	_again_text = "Fly again from the checkpoint" if sim.checkpoint > 0 else "Fly again"
 
 
 ## unlocked is the name of the difficulty this win opened up, or empty.
 ## after is what the red button leads to.
-func fill_won(sim: Sim, best: int, record: bool, unlocked: String, after: String) -> void:
+func fill_won(sim: Sim, best: int, record: bool, unlocked: String, after: String, ad: bool) -> void:
+	_ad_note.visible = ad
 	_next.text = after
 	_won_text.text = sim.mission.won_text + sim.note
 	_won_score.text = commas(sim.score)
@@ -548,8 +574,12 @@ func _build_progress(missions: Array[Mission]) -> void:
 		all.add_child(row)
 		_rows.append(row)
 	# Only copies of the game made for testing have this. The Play Store version won't.
-	_testing = _button(page, "", testing_toggled.emit, true)
-	_testing.visible = OS.is_debug_build()
+	var tests := HBoxContainer.new()
+	tests.add_theme_constant_override("separation", 10)
+	tests.visible = OS.is_debug_build()
+	page.add_child(tests)
+	_testing = _button(tests, "", testing_toggled.emit, true)
+	_endless = _button(tests, "", endless_toggled.emit, true)
 	_button(page, "Back", home.emit, true)
 
 
@@ -653,6 +683,7 @@ func _build_brief() -> void:
 	_level_note.add_theme_font_size_override("font_size", 15)
 	_level_note.custom_minimum_size.y = 58   # room for the longest note, so the buttons don't jump
 	_level_note.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	_lives.append(_lives_line(page))
 
 	var pair := HBoxContainer.new()
 	pair.add_theme_constant_override("separation", 10)
@@ -660,6 +691,13 @@ func _build_brief() -> void:
 	var back := _button(pair, "All missions", menu.emit, true)
 	back.size_flags_stretch_ratio = 0.7
 	_fly = _button(pair, "Fly", fly.emit)
+
+
+func _lives_line(to: Container) -> Label:
+	var l := _text(to, "")
+	l.add_theme_font_override("font", _bold)
+	l.add_theme_color_override("font_color", Color.WHITE)
+	return l
 
 
 func _build_closing() -> void:

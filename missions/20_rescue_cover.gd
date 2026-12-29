@@ -21,6 +21,7 @@ func _init() -> void:
 	]
 	won_title = "Three crews are going home"
 	won_text = "Air Force rescuers saved 4,120 people in Southeast Asia, 2,780 of them in combat. 71 rescuers were killed. One helicopter crew of six was lost to a MiG in January 1970."
+	solemn = true
 	goal = "supplies"
 	goal_label = "Crews aboard"
 	jet = true
