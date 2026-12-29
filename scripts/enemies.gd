@@ -28,6 +28,9 @@ const KIND := {
 	"spg": {"hp": 28, "r": 22.0, "points": 400, "ground": true},
 	"post": {"hp": 20, "r": 28.0, "points": 1000, "ground": true, "armored": true},
 	"technical": {"hp": 14, "r": 19.0, "points": 400, "ground": true},
+	"wasp": {"hp": 4, "r": 16.0, "points": 150},
+	"lancer": {"hp": 9, "r": 19.0, "points": 300},
+	"hive": {"hp": 90, "r": 42.0, "points": 2500},
 	"storm": {"hp": 1, "r": 30.0, "points": 0},
 	"transport": {"hp": 1, "r": 30.0, "points": 0},
 	"destroyer": {"hp": 34, "r": 26.0, "points": 800, "ground": true},
@@ -36,6 +39,6 @@ const KIND := {
 ## How each danger is named on the "Shot down" screen
 const BLAME := {
 	"scout": "enemy scouts", "twoseater": "two-seater gunners", "ace": "the ace",
-	"nest": "gun nests", "technical": "gun trucks", "flak": "artillery", "ram": "collisions", "val": "dive bombers", "bomb": "falling bombs",
+	"nest": "gun nests", "wasp": "small machines", "hive": "the carrier machine", "technical": "gun trucks", "flak": "artillery", "ram": "collisions", "val": "dive bombers", "bomb": "falling bombs",
 	"destroyer": "destroyers", "diver": "diving planes", "bunker": "strongpoints", "carrier": "the carrier's guns", "tank": "tanks", "sam": "missiles", "seeker": "guided missiles", "decoy": "missiles", "armor": "tank guns", "heat": "overheated engines", "mig": "MiGs on your tail", "balloon": "the guns around the balloons",
 }

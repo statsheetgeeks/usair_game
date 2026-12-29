@@ -1508,7 +1508,10 @@ func _photograph() -> void:
 
 ## While a beam is on the plane the radar gets closer to a fix. At a full fix, missiles come up one after another.
 func _step_radar(dt: float) -> void:
-	p.in_beam = foes.any(func(f: Foe) -> bool: return f.type == "radar" and lit(f, p.x, p.y))
+	p.in_beam = false
+	for f in foes:   # a loop, because Godot can't extend this class with an inline function that calls lit()
+		if f.type == "radar" and lit(f, p.x, p.y):
+			p.in_beam = true
 	p.spotted = clampf(p.spotted + (dt * level.pace / 0.9 if p.in_beam else -dt / 9.0), 0.0, 1.0)
 	if p.spotted >= 1.0 and won_for == 0.0:
 		p.spotted = 0.35

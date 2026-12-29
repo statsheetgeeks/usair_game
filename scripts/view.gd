@@ -57,6 +57,9 @@ func _draw() -> void:
 	if sim.shake > 0.3:
 		shake = Vector2(randf() - 0.5, randf() - 0.5) * sim.shake
 	_origin = shake
+	if sim is OpenSim:
+		_draw_open(sim, now)
+		return
 	_plain()
 	_draw_ground()
 	_draw_corridor()
@@ -186,6 +189,173 @@ func _text(t: String, x: float, y: float, size: int, alpha: float) -> void:
 	var at := Vector2(x - 180.0, y)
 	draw_string_outline(font, at, t, HORIZONTAL_ALIGNMENT_CENTER, 360, size, 5, Color(0.055, 0.11, 0.165, 0.85 * alpha))
 	draw_string(font, at, t, HORIZONTAL_ALIGNMENT_CENTER, 360, size, Color(1, 1, 1, alpha))
+
+
+# ---- An open map, for missions that use open_sim.gd
+
+var thumbs: Array = [[], []]   ## where each thumb came down and where it is now: moving, turning
+
+func _draw_open(s: OpenSim, now: float) -> void:
+	var shake := _origin
+	var cam := s.mission.start - Vector2(180.0, sim.height * 0.32) if title else s.cam
+	_origin = shake - cam
+	_plain()
+	draw_rect(Rect2(cam - Vector2(20, 20), Vector2(W + 40.0, s.height + 40.0)), Color("2c7d96"))
+	var side := roundi(s.mission.open.x / TILE)
+	for i in art.ground.size():
+		var at := Vector2(i % side, i / side) * TILE
+		if at.x < cam.x + W + 10.0 and at.x + TILE > cam.x - 10.0 and at.y < cam.y + s.height + 10.0 and at.y + TILE > cam.y - 10.0:
+			draw_texture_rect(art.ground[i], Rect2(at, Vector2(TILE + 0.6, TILE + 0.6)), false, s.light())
+	if title:
+		_origin = shake
+		_shadow(s.mission.plane, s.p.x, s.p.y, 0.0, 1.0, Color(0.05, 0.1, 0.12, 0.28))
+		_draw_player()
+		_draw_sides()
+		return
+	# Outside the map is darker, so the edge is easy to see before the plane stops at it
+	var size := s.mission.open
+	var haze := Color(0.04, 0.1, 0.17, 0.45)
+	draw_rect(Rect2(-400, -400, size.x + 800.0, 400), haze)
+	draw_rect(Rect2(-400, size.y, size.x + 800.0, 400), haze)
+	draw_rect(Rect2(-400, 0, 400, size.y), haze)
+	draw_rect(Rect2(size.x, 0, 400, size.y), haze)
+	draw_rect(Rect2(Vector2.ZERO, size), Color(1, 1, 1, 0.6), false, 3.0)
+	for k in s.crews:
+		_draw_open_crew(s, k, now)
+	var dark := Color(0.05, 0.1, 0.12, 0.28)
+	for f in s.foes:
+		_shadow(f.type, f.x, f.y, f.ang, 0.9, dark)
+	if s.dead_for == 0.0:
+		_shadow(s.mission.plane, s.p.x, s.p.y, s.p.aim, 1.0, dark, s.mission.altitude)
+	for d in s.drops:
+		_put(d.kind, d.x, d.y, sin(d.age * 3.0) * 0.15, 1.1, 1.1)
+	for f in s.foes:
+		if f.type == "lancer" and f.volleys == 1:
+			_plain()
+			var from := Vector2(f.x, f.y)
+			draw_line(from, from + Vector2.UP.rotated(f.look) * 380.0, Color(RED, 0.35 + 0.3 * sin(now * 22.0)), 5.0, true)
+		_put(f.type, f.x, f.y, f.ang)
+		_flash(f, f.ang, 1.0, 0.7)
+		if f.type == "hive":
+			_plain()
+			draw_style_box(_bar_back, Rect2(f.x - 32, f.y + 52, 64, 8))
+			draw_style_box(_bar, Rect2(f.x - 30, f.y + 54, maxf(4.0, 60.0 * f.hp / f.max_hp), 4))
+	_plain()
+	for b in s.shots:
+		draw_line(Vector2(b.x, b.y), Vector2(b.x - b.vx * 0.02, b.y - b.vy * 0.02), Color("ffe9a0"), 3.0)
+	var bank := s.p.bank
+	s.p.bank = 0.0
+	_draw_open_player(s, bank)
+	s.p.bank = bank
+	_plain()
+	for e in s.fx:
+		if e.kind != "text":
+			_draw_fx(e)
+	for b in s.fire:
+		_put("bullet", b.x, b.y, 0.0, 1.0, 1.0, Color("ffb03a") if b.at_bombers else Color.WHITE, false)
+	# From here on, places are measured on the screen
+	_origin = shake
+	_plain()
+	for e in s.fx:
+		if e.kind == "text":
+			var there := Vector2(e.x, e.y)
+			e.x -= cam.x
+			e.y -= cam.y
+			_draw_fx(e)
+			e.x = there.x
+			e.y = there.y
+	_draw_arrows(s, cam, now)
+	_draw_thumbs(s)
+	_draw_sides()
+
+
+func _draw_open_player(s: OpenSim, bank: float) -> void:
+	var p := s.p
+	if (s.dead_for > 0.0 and s.failed == "") or (p.safe > 0.0 and floori(p.safe * 12.0) % 2 != 0 and s.time > 1.6):
+		return
+	var way := s.speed.rotated(-p.aim)   # a flame points away from where it is pushed
+	draw_set_transform(_origin + Vector2(p.x, p.y), p.aim)
+	if way.y < -30.0:
+		for side: float in [-1.0, 1.0]:
+			_oval(side * 6.0, 33.0 - way.y * 0.03, 3.0, 5.0 - way.y * 0.045, Color("7fd4ff", 0.8))
+	if absf(way.x) > 40.0:
+		_oval(-signf(way.x) * 34.0, 4.0, absf(way.x) * 0.06, 3.0, Color("7fd4ff", 0.7))
+	_put(s.mission.plane, p.x, p.y, p.aim + bank * 0.1, 1.0 - absf(bank) * 0.16, 1.0)
+	if p.muzzle > 0.0:
+		_plain()
+		var tip := Vector2(p.x, p.y) + Vector2(0, -32).rotated(p.aim)
+		_oval(tip.x, tip.y, 5, 5, Color("fff3b8"))
+
+
+func _draw_open_crew(s: OpenSim, k: OpenSim.Crew, now: float) -> void:
+	if k.left > 6.0:
+		return
+	var up := minf(1.0, k.left)
+	var at := Vector2(k.x, k.y - k.left * k.left * 45.0)
+	_shadow("cv22", at.x, at.y, 0.0, 1.0, Color(0.05, 0.1, 0.12, 0.3), 0.1 + up)
+	_put("cv22", at.x, at.y, 0.0, 1.0 + 0.12 * up, 1.0 + 0.12 * up)
+	if k.flash > 0.0:
+		var t: Texture2D = art.flashes.cv22
+		draw_set_transform(_origin + at, 0.0, Vector2.ONE / Art.SCALE)
+		draw_texture(t, -t.get_size() / 2.0, Color(1, 1, 1, 0.7))
+	for side: float in [-41.4, 41.4]:
+		_rotor(at.x + side, at.y - 12.0, 24.0)
+	if k.fed:
+		return
+	for i in 3:   # people running to the door
+		var t := fmod(now * 0.32 + i / 3.0, 1.0) if k.film > 0.0 else 0.0
+		_put("soldier", lerpf(k.x + 62.0, k.x + 12.0, t), lerpf(k.y + 34.0 + i * 13.0, k.y + 22.0, t), 0.0, 1.25, 1.25)
+	_plain()
+	var here := Vector2(k.x, k.y)
+	var near := here.distance_to(Vector2(s.p.x, s.p.y)) < OpenSim.HOVER
+	draw_arc(here, OpenSim.HOVER, 0, TAU, 80, Color("9fe07a", 0.9) if near else Color(1, 1, 1, 0.6), 2.5, true)
+	if k.film > 0.0:
+		draw_arc(here, OpenSim.HOVER, -PI / 2.0, -PI / 2.0 + TAU * minf(1.0, k.film), 80, Color("9fe07a"), 7.0, true)
+	if k.hp < OpenSim.CREW_HP:
+		draw_style_box(_bar_back, Rect2(k.x - 27, k.y - 54, 54, 8))
+		draw_style_box(_bar_good if k.hp > 5 else _bar, Rect2(k.x - 25, k.y - 52, maxf(3.0, 50.0 * k.hp / OpenSim.CREW_HP), 4))
+
+
+## Yellow arrows at the edge of the screen point to the crews, and small red ones to enemies close by.
+func _draw_arrows(s: OpenSim, cam: Vector2, now: float) -> void:
+	if s.dead_for > 0.0 or s.won_for > 0.0:
+		return
+	var area := Rect2(26, bar_y + 92.0, W - 52.0, s.height - bar_y - 256.0)   # below the hints, above the thumbs
+	var middle := area.get_center()
+	var point := func(at: Vector2, size: float, col: Color) -> void:
+		var to := at - cam - middle
+		if Rect2(0, bar_y, W, s.height - bar_y - 100.0).has_point(at - cam):
+			return
+		var k := minf(area.size.x / 2.0 / maxf(0.01, absf(to.x)), area.size.y / 2.0 / maxf(0.01, absf(to.y)))
+		var tip := middle + to * k
+		var way := to.normalized()
+		var wing := way.orthogonal() * size * 0.75
+		var shape := PackedVector2Array([tip + way * size * 0.7, tip - way * size * 0.6 + wing, tip - way * size * 0.6 - wing])
+		draw_colored_polygon(shape, col)
+		shape.append(shape[0])
+		draw_polyline(shape, Color("14283c"), 2.0, true)
+	for f in s.foes:
+		if Vector2(f.x, f.y).distance_to(Vector2(s.p.x, s.p.y)) < 620.0:
+			point.call(Vector2(f.x, f.y), 11.0, RED)
+	for k in s.crews:
+		if not k.fed:
+			point.call(Vector2(k.x, k.y), 22.0 + 2.0 * sin(now * 5.0), Color("ffd257"))
+
+
+## Both sticks. Until a thumb comes down, a faint one shows where it can go.
+func _draw_thumbs(s: OpenSim) -> void:
+	if s.dead_for > 0.0 or s.won_for > 0.0:
+		return
+	for i in 2:
+		var on: bool = not thumbs[i].is_empty()
+		var from: Vector2 = thumbs[i][0] if on else Vector2(78.0 if i == 0 else W - 78.0, s.height - 92.0)
+		var at: Vector2 = thumbs[i][1] if on else from
+		draw_circle(from, 48.0, Color("0e1c2a", 0.32 if on else 0.2))
+		draw_arc(from, 48.0, 0, TAU, 56, Color(1, 1, 1, 0.75 if on else 0.45), 2.5, true)
+		if on:
+			draw_circle(at, 21.0, Color(1, 1, 1, 0.8), true, -1, true)
+		else:
+			_text(["MOVE", "TURN"][i], from.x, from.y + 6.0, 16, 0.8)
 
 
 # ---- Layers, from the ground up

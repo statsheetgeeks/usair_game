@@ -35,13 +35,16 @@ const MISSIONS := [
 	"res://missions/30_afghanistan.gd",
 	"res://missions/31_syria.gd",
 	"res://missions/32_quiet_way_home.gd",
+	"res://missions/33_open_sky.gd",
 ]
 const CLOSING_AFTER := "res://missions/11_leyte.gd"
 const CHAPTERS := ["Chapter 1\nWorld War I, 1918", "Chapter 2\nWorld War II, 1941 to 1942", "Chapter 3\nWorld War II, 1943 to 1945",
 	"Bonus\nBerlin, 1948 to 1949", "Chapter 4\nKorea, 1950 to 1953", "Chapter 5\nThe Cold War, 1960 to 1964",
 	"Chapter 6\nVietnam, 1966 to 1972",
 	"Chapter 7\nPanama, the Gulf and the Balkans, 1989 to 1999",
-	"Chapter 8\n2001 to the present"]
+	"Chapter 8\n2001 to the present",
+	"Chapter 9\nThe future: any direction"]
+const THUMB := 46.0             ## how far a thumb slides for full speed on an open map
 const TICK := 1.0 / 60.0
 
 enum State { TITLE, BRIEF, PLAY, PAUSED, LOST, WON, CLOSING }
@@ -97,7 +100,7 @@ func _ready() -> void:
 ## Load a mission so that it is ready to fly.
 func _choose(i: int) -> void:
 	current = i
-	sim = Sim.new(missions[i])
+	sim = OpenSim.pick(missions[i])
 	sim.tune = tune
 	sim.calm = DisplayServer.accessibility_should_reduce_animation() == 1
 	sim.sound.connect(sound.play)
@@ -137,8 +140,10 @@ func _on_level_chosen(l: int) -> void:
 func _physics_process(_dt: float) -> void:
 	if state == State.PLAY:
 		sim.steer = _keys()
-		if _space and sim.mission.turrets:
+		if _space and (sim.mission.turrets or sim is OpenSim):
 			_aim_nearest()
+		elif sim is OpenSim and _action_finger == -1:
+			sim.stick = Vector2.ZERO
 		sim.step(TICK)
 		screens.update_hud(sim)
 		if sim.mission.grid:
@@ -165,7 +170,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			_release(event.index, event.position)
 	elif event is InputEventScreenDrag:
-		if event.index == _finger and state == State.PLAY:
+		if state == State.PLAY and sim is OpenSim:
+			_push_thumb(event.index, event.position)
+		elif event.index == _finger and state == State.PLAY:
 			sim.drag(event.relative)
 		elif event.index == _action_finger and state == State.PLAY and sim.mission.turrets:
 			_push_stick(event.position)
@@ -182,6 +189,9 @@ func _unhandled_input(event: InputEvent) -> void:
 func _touch(finger: int, at: Vector2) -> void:
 	if state != State.PLAY:
 		return
+	if sim is OpenSim:
+		_put_thumb(finger, at)
+		return
 	if screens.action_area().has_point(at):
 		_action_finger = finger
 		sim.press(true)
@@ -194,7 +204,47 @@ func _touch(finger: int, at: Vector2) -> void:
 		_finger = finger
 
 
+## On an open map the left side of the screen moves the plane and the right side turns its nose. Each stick
+## starts wherever the thumb comes down.
+func _put_thumb(finger: int, at: Vector2) -> void:
+	at -= view.position
+	if at.x < Sim.W / 2:
+		if _finger == -1:
+			_finger = finger
+			view.thumbs[0] = [at, at]
+	elif _action_finger == -1:
+		_action_finger = finger
+		view.thumbs[1] = [at, at]
+
+
+func _push_thumb(finger: int, at: Vector2) -> void:
+	at -= view.position
+	var i := 0 if finger == _finger else 1 if finger == _action_finger else -1
+	if i < 0 or view.thumbs[i].is_empty():
+		return
+	var from: Vector2 = view.thumbs[i][0]
+	var way := (at - from) / THUMB
+	if way.length() > 1.0:   # the stick follows a thumb that slides too far, so that turning back is quick
+		from = at - way.normalized() * THUMB
+		way = way.normalized()
+	view.thumbs[i] = [from, at]
+	if i == 0:
+		(sim as OpenSim).move = way if way.length() > 0.15 else Vector2.ZERO
+	elif way.length() > 0.25:
+		sim.stick = way
+
+
 func _release(finger: int, at: Vector2) -> void:
+	if sim is OpenSim:
+		if finger == _finger:
+			_finger = -1
+			view.thumbs[0] = []
+			(sim as OpenSim).move = Vector2.ZERO
+		elif finger == _action_finger:
+			_action_finger = -1
+			view.thumbs[1] = []
+			sim.stick = Vector2.ZERO
+		return
 	if finger == _action_finger:
 		_action_finger = -1
 		sim.press(false)
@@ -275,6 +325,9 @@ func _show(s: State) -> void:
 	_space = false
 	screens.push(Vector2.ZERO)
 	sim.action = false
+	view.thumbs = [[], []]
+	if sim is OpenSim:
+		(sim as OpenSim).move = Vector2.ZERO
 	if s == State.TITLE:
 		sim.reset()
 	view.title = s in [State.TITLE, State.BRIEF]
@@ -293,7 +346,8 @@ func _fit() -> void:
 	var size := get_viewport().get_visible_rect().size
 	view.position.x = (size.x - Sim.W) / 2.0
 	sim.height = size.y
-	sim.p.y = minf(size.y - 34.0, sim.p.y)
+	if not sim is OpenSim:
+		sim.p.y = minf(size.y - 34.0, sim.p.y)
 	var top := 0.0
 	if OS.has_feature("mobile"):
 		var window := DisplayServer.window_get_size()
