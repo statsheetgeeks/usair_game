@@ -76,6 +76,7 @@ var _chapter := 0
 var _chapter_label: Label
 var _back: Button
 var _forward: Button
+var _low := 0.0                 ## how much lower the hints at the top start
 var _goal_caption: Label
 var _sliders := {}
 var _health: Array[Panel] = []
@@ -214,9 +215,10 @@ func brief(m: Mission) -> void:
 	_hint.anchor_top = 0.0 if high else 1.0
 	_hint.anchor_bottom = _hint.anchor_top
 	_hint.grow_vertical = Control.GROW_DIRECTION_END if high else Control.GROW_DIRECTION_BEGIN
+	_low = 32.0 if m.rules == "bases" else 0.0   # below the two bases' health
 	if high:
-		_hint.offset_top = _top + 72.0
-		_hint.offset_bottom = _top + 72.0
+		_hint.offset_top = _top + 72.0 + _low
+		_hint.offset_bottom = _top + 72.0 + _low
 
 
 ## Change what the red button says during a mission.
@@ -282,8 +284,8 @@ func fit(side: float, top: float) -> void:
 	_hud.offset_top = 10.0 + top
 	_top = top
 	if _hint.anchor_top == 0.0:
-		_hint.offset_top = _top + 72.0
-		_hint.offset_bottom = _top + 72.0
+		_hint.offset_top = _top + 72.0 + _low
+		_hint.offset_bottom = _top + 72.0 + _low
 	_brief_top.custom_minimum_size.y = top
 
 

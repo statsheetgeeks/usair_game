@@ -266,6 +266,16 @@ func _check_open(s: OpenSim) -> void:
 	for i in 60:
 		s.step(TICK)
 	_expect(absf(angle_difference(s.p.aim, PI / 2.0)) < 0.1, "with one thumb, the nose follows the flight")
+	match s.mission.rules:
+		"siege":
+			_check_siege(s)
+			return
+		"bases":
+			_check_bases(s)
+			return
+		"giant":
+			_check_giant(s)
+			return
 	s.start_over()
 	s.move = Vector2.ZERO
 	var k := s.crews[1]
@@ -282,6 +292,108 @@ func _check_open(s: OpenSim) -> void:
 		s._hit_crew(s.crews[0])
 	_expect(s.failed != "", "losing a crew fails the mission")
 	s.start_over()
+
+
+## Towers stop shots and planes, a charge into one destroys the machine, and a retry keeps what you have won.
+func _check_siege(s: Variant) -> void:
+	s.start_over()
+	for t: Rect2 in s.towers:
+		for o: Rect2 in s.towers:
+			_expect_quiet(t == o or not t.grow(24.0).intersects(o.grow(24.0)), "there is room to fly between the towers")
+		for f: Sim.Foe in s.foes:
+			_expect_quiet(not t.grow(50.0).has_point(Vector2(f.x, f.y)), "no tower stands on a stronghold")
+	var t: Rect2 = s.towers[0]
+	s._place(t.get_center().x, t.end.y + 60.0)
+	s.move = Vector2.UP
+	s.stick = Vector2.UP
+	for i in 90:
+		s.p.safe = 9.0
+		s.step(TICK)
+	_expect(s.p.y >= t.end.y + 19.0, "a tower stops the plane")
+	var shot := Sim.Shot.new()
+	shot.x = t.get_center().x
+	shot.y = t.end.y + 4.0
+	shot.vy = -300.0
+	s.fire.append(shot)
+	for i in 6:
+		s._step_open_shots(TICK)
+	_expect(shot.gone, "and it stops bullets")
+	var ram: Sim.Foe = s._machine("lancer", Vector2(t.get_center().x, t.end.y + 40.0), 0)
+	ram.volleys = 2
+	ram.wait = 0.8
+	ram.look = 0.0
+	for i in 20:
+		if not ram.gone:
+			s._think(ram, TICK)
+	_expect(ram.gone and s.crashed == 1, "a machine that charges into one is destroyed")
+	var fort: Sim.Foe = s.foes.filter(func(f: Sim.Foe) -> bool: return f.type == "fort")[2]
+	s._harm(fort, 999)
+	s.retry()
+	_expect(s.supplied == 1 and s.foes.size() == 3, "a retry keeps the strongholds that are gone")
+	s.start_over()
+	_expect(s.supplied == 0 and s.foes.size() == 4, "and starting over brings them back")
+
+
+## The shield, the strike in both directions, and losing the base
+func _check_bases(s: Variant) -> void:
+	s.start_over()
+	var c: Sim.Foe = s.core()
+	s._harm(c, 20)
+	_expect(c.hp == c.max_hp, "the core can't be hurt while its guns stand")
+	s.strike()
+	_expect(s.passes == 0, "there is no strike before the satellite arrives")
+	s.orbit = 0.0
+	s._place(s.home().x, s.home().y - 120.0)
+	var before: float = s.theirs()
+	s.strike()
+	_expect(s.theirs() < before and s.orbit > 20.0, "from home, the strike hits their base")
+	s.orbit = 0.0
+	var wasp: Sim.Foe = s._machine("wasp", s.home() + Vector2(100, 0), 0)
+	s._place(c.x, c.y + 200.0)
+	s.strike()
+	_expect(wasp.gone, "from their base, it clears machines around yours")
+	s.start_over()
+	s._harm(s.foes[0], 999)
+	s.station = 5
+	s._save()
+	s.retry()
+	_expect(s.supplied == 1 and s.station == s.STATION_HP / 2, "a retry keeps the gun that is gone, and your base gets half its health")
+	for i in s.STATION_HP:
+		var b := Sim.Shot.new()
+		b.x = s.home().x
+		b.y = s.home().y
+		s._reach(b)
+	_expect(s.failed != "", "losing your base fails the mission")
+	s.start_over()
+
+
+## The hull stops bullets and the plane, and a pilot who stands still is caught by the beam.
+func _check_giant(s: Variant) -> void:
+	s.start_over()
+	_expect(s._in_tower(s.at) and not s._in_tower(s.at + Vector2(170, 0)), "the hull stops bullets")
+	s.move = (s.at - Vector2(s.p.x, s.p.y)).normalized()
+	for i in 240:
+		s.p.safe = 9.0
+		s.step(TICK)
+	_expect(Vector2(s.p.x, s.p.y).distance_to(s.at) > s.HULL, "and the plane")
+	for i in 2:
+		s._harm(s.foes.filter(func(f: Sim.Foe) -> bool: return f.type == "engine" and not f.gone)[0], 999)
+	s.beam_wait = 0.0
+	s.move = Vector2.ZERO
+	for i in 60 * 5:
+		s.p.safe = 9.0
+		s._goals(TICK)
+	_expect(s.touched == 1, "the beam reaches a plane that stays put, once")
+	s._save()
+	s.retry()
+	_expect(s.supplied == 2 and s.foes.size() == 4, "a retry keeps the engines that are out")
+	_expect(s._beam_speed() * 260.0 < OpenSim.SIDEWAYS, "you can slide sideways faster than the beam turns")
+	s.start_over()
+
+
+func _expect_quiet(ok: bool, what: String) -> void:
+	if not ok:
+		_expect(false, what)
 
 
 ## No bomb falls until the team confirms the square, and a correction cancels it.
