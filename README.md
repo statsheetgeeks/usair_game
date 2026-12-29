@@ -212,6 +212,8 @@ godot --headless --path . --script res://tests/check_progress.gd
 
 To check ads on a phone, open the **Progress** page. Copies made for testing show whether ads have loaded there, with a button to play each kind.
 
+After changing what the export leaves out (`exclude_filter`), start the exported app once. The ad add-on needs its `internal` folder on the phone, and the editor doesn't notice when it is missing.
+
 To check lives, the second chance and where ads play:
 
 ```

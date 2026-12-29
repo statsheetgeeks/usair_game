@@ -11,13 +11,14 @@ const UNITS := {
 	"reward": "ca-app-pub-3940256099942544/5224354917",
 }
 const KEEPS := 55 * 60           ## seconds before a loaded ad is too old to show
+const SLOW := 30                 ## seconds after which starting is taking too long
 const RETRY := 30                ## seconds to wait after an ad failed to load
 
 signal _closed
 
 var test_ads := ""               ## tests set this instead of using real ads: "watch", "skip" or "none"
 var shown: Array[String] = []    ## the ads shown while testing
-var note := "starting"         ## how the ads are doing, for the testing buttons
+var note := "asking about privacy"   ## how the ads are doing, for the testing buttons
 var _begun := false
 var _on := false                 ## Google's ad software has started, and ads can be loaded
 var _ads := {}                   ## the loaded ad of each kind
@@ -63,6 +64,13 @@ func _start() -> void:
 	if _begun:
 		return
 	_begun = true
+	note = "starting"
+	if not Engine.has_singleton("PoingGodotAdMob") and not OS.has_feature("editor"):
+		note = "Google's ad software is missing"
+		return
+	get_tree().create_timer(SLOW).timeout.connect(func() -> void:
+		if not _on:
+			note = "Google's ad software never finished starting")
 	var heard := OnInitializationCompleteListener.new()
 	heard.on_initialization_complete = func(_status: InitializationStatus) -> void: _started()
 	MobileAds.initialize(heard)
@@ -93,7 +101,8 @@ func _load(kind: String) -> void:
 		_loaded[kind] = _now()
 		note = "ready" if _ads.size() == UNITS.size() else "loading"
 	var missed := func(why: LoadAdError) -> void:
-		note = "none came (%s)" % (why.message.left(60) if why else "no reason given")
+		var reason := why.message if why else "no reason given"
+		note = "couldn't reach Google. Check the internet or ad blocker" if "net::" in reason else "none came (%s)" % reason.left(80)
 		print("The %s ad didn't load: %s" % [kind, why.message if why else ""])
 	if kind == "break":
 		var heard := InterstitialAdLoadCallback.new()
