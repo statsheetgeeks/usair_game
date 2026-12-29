@@ -25,9 +25,9 @@ const FRONT = (() => {
     for (const [, p] of bars) { path(c, p); c.stroke(); }
     for (const [col, p] of bars) { c.fillStyle = col; path(c, p); c.fill(); }
 
-    // The words, stretched to stand as tall as the star's top point
+    // US and IR stand close to the A and lower than it, so that it belongs to both: USA and AIR
     c.font = '200px Slab'; c.textBaseline = 'alphabetic';
-    const cap = c.measureText('U').actualBoundingBoxAscent, want = 236, k = want / cap;
+    const cap = c.measureText('U').actualBoundingBoxAscent, want = 178, k = want / cap;
     const word = (text, x, right) => {
       const w = c.measureText(text).width * k * .98;
       c.save(); c.translate(right ? x - w : x, line - 6); c.scale(k * .98, k);
@@ -35,7 +35,7 @@ const FRONT = (() => {
       c.fillStyle = WHITE; c.fillText(text, 0, 0);
       c.restore();
     };
-    word('US', cx - 122, true); word('IR', cx + 100, false);
+    word('US', cx - 94, true); word('IR', cx + 94, false);
 
     // The star, with a white edge, a shaded side on each point, and the A cut out of its top
     path(c, star); c.strokeStyle = NAVY; c.lineWidth = 44; c.stroke();
