@@ -34,6 +34,8 @@ class Mate:
 	var left := 0.0        ## seconds until it comes back
 	var mark: Foe
 
+var carry := "boost"       ## the ability picked in the training
+var air := false           ## down in the air again, where the plane flies as in chapter 9
 var ability := ""
 var thrust := Vector2.ZERO
 var wait := 0.0            ## seconds until the ability is ready
@@ -48,9 +50,9 @@ func _init(m: Mission) -> void:
 
 
 ## Change to the ship with this ability.
-func _board(what: String) -> void:
+func _board(what: String, picture := "") -> void:
 	ability = what
-	ship = SHIPS[what].ship
+	ship = picture if picture else SHIPS[what].ship
 	wait = 0.0
 	boost = 0.0
 	shield = 0.0
@@ -63,6 +65,9 @@ func _board(what: String) -> void:
 
 
 func _push(push: Vector2, dt: float) -> void:
+	if air:
+		super(push, dt)
+		return
 	thrust = push
 	var top: float = SHIPS[ability].top
 	speed += push * SHIPS[ability].push * dt
@@ -78,12 +83,14 @@ func _push(push: Vector2, dt: float) -> void:
 
 
 func button() -> Dictionary:
+	if air:
+		return {}
 	var kind: Dictionary = SHIPS[ability]
 	return {"text": kind.name, "ready": wait <= 0.0 and dead_for == 0.0 and won_for == 0.0, "left": wait, "full": kind.wait}
 
 
 func use_button() -> void:
-	if not button().ready:
+	if air or not button().ready:
 		return
 	wait = SHIPS[ability].wait
 	sound.emit("order")
@@ -115,6 +122,51 @@ func _goals(dt: float) -> void:
 	shield = maxf(0.0, shield - dt)
 	_step_rocks(dt)
 	_step_mates(dt)
+
+
+## An alien scout's shield covers its front.
+func _deflects(f: Foe, b: Shot) -> bool:
+	return f.type == "shade" and absf(angle_difference(f.ang - PI / 2.0, Vector2(-b.vx, -b.vy).angle())) < 1.05
+
+
+## Scouts circle what they attack and turn slowly, so you can get behind them.
+func _think(f: Foe, dt: float) -> void:
+	if f.type != "shade":
+		super(f, dt)
+		return
+	f.age += dt
+	f.cool -= dt * mission.pace * level.pace
+	f.flash = maxf(0.0, f.flash - dt)
+	var here := Vector2(f.x, f.y)
+	var you := Vector2(p.x, p.y)
+	var prey := _prey(f)
+	if here.distance_to(you) < 260.0:
+		prey = you
+	f.look += dt * (0.35 if f.i % 2 else -0.35)
+	var go := (prey + Vector2.from_angle(f.look) * 175.0 - here).limit_length(80.0) / 80.0 * 85.0
+	var now := Vector2(f.dx, f.dy).lerp(go, minf(1.0, dt * 1.6))
+	f.dx = now.x
+	f.dy = now.y
+	for o in foes:
+		if o != f and _near(o.x, o.y, f.x, f.y, 46.0):
+			var off := (here - Vector2(o.x, o.y)).normalized() * 70.0 * dt
+			f.x += off.x
+			f.y += off.y
+	f.x += f.dx * dt
+	f.y += f.dy * dt
+	var free := _clear_of(Vector2(f.x, f.y), 14.0)
+	f.x = free.x
+	f.y = free.y
+	f.ang = rotate_toward(f.ang, (prey - here).angle() + PI / 2.0, 0.7 * dt)
+	if f.cool <= 0.0 and here.distance_to(prey) < 290.0 and absf(angle_difference(f.ang, (prey - here).angle() + PI / 2.0)) < 0.4:
+		f.cool = 3.2
+		for side: float in [-0.09, 0.09]:
+			_bullet(f, f.ang - PI / 2.0 + side, 118.0)
+			fire[-1].at_bombers = prey != you
+	if dead_for == 0.0 and _near(f.x, f.y, p.x, p.y, f.r + 7.0):
+		if shield > 0.0:
+			_harm(f, 1)
+		_hurt("ram")
 
 
 func _hurt(by: String) -> void:

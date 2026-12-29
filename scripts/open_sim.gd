@@ -37,6 +37,7 @@ var roam_wait := 0.0
 var told := {}
 var towers: Array[Rect2] = []   ## nothing flies or shoots through these
 var win_wait := 2.6
+var ground := ""          ## the folder with the map being flown over
 var ship := ""            ## the picture of what you are flying
 var crashed := 0           ## charging machines that hit a tower
 
@@ -61,6 +62,7 @@ func reset(_cp := 0, keep := {}) -> void:
 	pockets.clear()
 	towers = mission.towers
 	ship = mission.plane
+	ground = mission.ground
 	p.gun = maxi(p.gun, mission.guns)
 	var done: Array = keep.get("done", [])
 	var at := mission.start
@@ -364,6 +366,11 @@ func _machine(type: String, at: Vector2, i: int) -> Foe:
 	return f
 
 
+## How far away an enemy is forgotten
+func _lost_at() -> float:
+	return 1100.0
+
+
 ## Where this enemy is going: the plane, or whatever you are guarding
 func _prey(f: Foe) -> Vector2:
 	var k := loading()
@@ -451,7 +458,7 @@ func _think(f: Foe, dt: float) -> void:
 		_hurt("ram")
 		if f.type == "wasp" and p.safe > 1.5 and not f.gone:
 			_kill(f)
-	if here.distance_to(you) > 1100.0:   # left far behind
+	if here.distance_to(you) > _lost_at():   # left far behind
 		f.gone = true
 
 
@@ -476,6 +483,10 @@ func _step_open_shots(dt: float) -> void:
 		for f in foes:
 			if not f.gone and _near(f.x, f.y, b.x, b.y, f.r + 3.0):
 				b.gone = true
+				if _deflects(f, b):
+					f.near = true
+					_puff(b.x, b.y, "ring", 0, 0, 12, 0.18)
+					break
 				_puff(b.x, b.y, "spark", (randf() - 0.5) * 120.0, 60, 6, 0.15)
 				_harm(f, 1)
 				break
@@ -498,6 +509,11 @@ func _harm(f: Foe, n: int) -> void:
 	sound.emit("hit")
 	if f.hp <= 0:
 		_kill(f)
+
+
+## Whether an enemy's shield stops this shot
+func _deflects(_f: Foe, _b: Shot) -> bool:
+	return false
 
 
 ## A shot meant for whatever you are guarding

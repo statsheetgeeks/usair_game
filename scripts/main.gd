@@ -40,6 +40,9 @@ const MISSIONS := [
 	"res://missions/35_two_bases.gd",
 	"res://missions/36_the_giant.gd",
 	"res://missions/37_space_training.gd",
+	"res://missions/38_first_contact.gd",
+	"res://missions/39_dark_side.gd",
+	"res://missions/40_one_team.gd",
 ]
 const CLOSING_AFTER := "res://missions/11_leyte.gd"
 const CHAPTERS := ["Chapter 1\nWorld War I, 1918", "Chapter 2\nWorld War II, 1941 to 1942", "Chapter 3\nWorld War II, 1943 to 1945",
@@ -48,7 +51,8 @@ const CHAPTERS := ["Chapter 1\nWorld War I, 1918", "Chapter 2\nWorld War II, 194
 	"Chapter 7\nPanama, the Gulf and the Balkans, 1989 to 1999",
 	"Chapter 8\n2001 to the present",
 	"Chapter 9\nThe future: any direction",
-	"Bonus\nSpace training"]
+	"Bonus\nSpace training",
+	"Chapter 10\nThe Space Force and the invaders"]
 const THUMB := 46.0             ## how far a thumb slides for full speed on an open map
 const TICK := 1.0 / 60.0
 
@@ -108,6 +112,8 @@ func _choose(i: int) -> void:
 	current = i
 	sim = OpenSim.pick(missions[i])
 	sim.tune = tune
+	if sim is SpaceSim:
+		(sim as SpaceSim).carry = ability
 	sim.calm = DisplayServer.accessibility_should_reduce_animation() == 1
 	sim.sound.connect(sound.play)
 	sim.hinted.connect(_on_hint)
@@ -115,6 +121,7 @@ func _choose(i: int) -> void:
 	sim.lost.connect(_on_lost)
 	sim.won.connect(_on_won)
 	view.art.load_ground(missions[i].ground)
+	view._loaded = missions[i].ground
 	sound.jet(missions[i].jet)
 	view.sim = sim
 	screens.brief(missions[i])

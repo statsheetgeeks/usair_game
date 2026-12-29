@@ -241,9 +241,13 @@ func _check_missiles(sim: Sim) -> void:
 ## An open map: faster nose first, no way off the map, and crews that load only while they are guarded.
 func _check_open(s: OpenSim) -> void:
 	if s is SpaceSim:
-		_check_drift(s)
-		if s.mission.rules == "training":
-			_check_training(s)
+		if s.mission.rules in ["training", "contact"]:   # the others have something in the way
+			_check_drift(s)
+		match s.mission.rules:
+			"training": _check_training(s)
+			"contact": _check_contact(s)
+			"moon": _check_moon(s)
+			"team": _check_team(s)
 		return
 	var far := {}
 	for way: Vector2 in [Vector2.UP, Vector2.RIGHT, Vector2.DOWN]:
@@ -474,6 +478,91 @@ func _check_training(s: Variant) -> void:
 	for i in 120:
 		s._goals(TICK)
 	_expect(s.picked == "shield" and s.won_for > 0.0, "stopping at a ship picks it")
+	s.start_over()
+
+
+## A scout's shield stops shots from the front only, and the station and its crews can be lost.
+func _check_contact(s: Variant) -> void:
+	s.start_over()
+	var f: Sim.Foe = s._machine("shade", Vector2(400, 400), 0)
+	f.ang = 0.0
+	for from: Array in [[Vector2(0, -40), 520.0, true], [Vector2(0, 40), -520.0, false]]:
+		var b := Sim.Shot.new()
+		b.x = f.x + from[0].x
+		b.y = f.y + from[0].y
+		b.vy = from[1]
+		_expect(s._deflects(f, b) == from[2], "a shot from %s" % ("the front bounces off" if from[2] else "behind gets through"))
+	for i in s.POD_HP:
+		var b := Sim.Shot.new()
+		b.x = s.pods[0].x
+		b.y = s.pods[0].y
+		s._reach(b)
+	_expect(s.pods_left() == 3 and s.failed == "", "a repair crew can be lost")
+	s._save()
+	s.retry()
+	_expect(s.pods_left() == 3, "and a retry doesn't bring it back")
+	for i in s.STATION_HP:
+		var b := Sim.Shot.new()
+		b.x = s.mission.home.x
+		b.y = s.mission.home.y
+		s._reach(b)
+	_expect(s.failed != "", "losing the station fails the mission")
+	s.start_over()
+
+
+## The Moon pulls, speeds you up and can be hit, and the supply ships find their way around it.
+func _check_moon(s: Variant) -> void:
+	s.start_over()
+	s.foes.clear()
+	s._place(s.moon().x, s.moon().y + 420.0)
+	s.speed = Vector2.ZERO
+	s.move = Vector2.ZERO
+	for i in 60:
+		s._steer(TICK)
+	_expect(s.p.y < s.moon().y + 410.0, "the Moon pulls you in (%d in a second)" % (s.moon().y + 420.0 - s.p.y))
+	s.p.safe = 0.0
+	s.speed = Vector2(0, -420)
+	for i in 90:
+		s._steer(TICK)
+	_expect(s.p.hp == Sim.HEALTH - (0 if s.level.repair else 1) and Vector2(s.p.x, s.p.y).distance_to(s.moon()) > s.MOON, "hitting it at speed %s" % ("only bounces you on Easy" if s.level.repair else "costs one hit"))
+	var clear := true
+	for i in 3:
+		for q in 100:
+			clear = clear and s.route(i, q / 100.0).distance_to(s.moon()) >= s.MOON
+	_expect(clear, "the supply ships' route stays off the Moon")
+	s._convoy()
+	for n in 2:
+		var h: Variant = s.haulers[n]
+		h.way = 0.3
+		s._move_haulers(0.0)
+		for i in s.HAULER_HP:
+			var b := Sim.Shot.new()
+			b.x = h.x
+			b.y = h.y
+			s._reach(b)
+		_expect((s.failed != "") == (n == 1), "losing %d supply ship%s %s the mission" % [n + 1, "s" if n else "", "fails" if n else "doesn't fail"])
+	s.start_over()
+
+
+## Both parts, and retries in each
+func _check_team(s: Variant) -> void:
+	s.start_over()
+	for i in 2:
+		s._harm(s.foes.filter(func(f: Sim.Foe) -> bool: return f.type == "node" and not f.gone)[0], 9999)
+	s.retry()
+	_expect(s.supplied == 2 and not s.air and s.ship == "meridian", "a retry in space keeps the guns that are gone")
+	for i in 2:
+		s._harm(s.foes.filter(func(f: Sim.Foe) -> bool: return f.type == "node" and not f.gone)[0], 9999)
+	s._harm(s.foes.filter(func(f: Sim.Foe) -> bool: return f.type == "mind")[0], 9999)
+	for i in 60 * 4:
+		s.step(TICK)
+	_expect(s.air and s.ship == "falcata" and s.button().is_empty() and s.foes.filter(func(f: Sim.Foe) -> bool: return f.type == "lander").size() == 3, "then it goes down to the ground, with three squads to free")
+	s._harm(s.foes.filter(func(f: Sim.Foe) -> bool: return f.type == "lander")[1], 9999)
+	s.retry()
+	_expect(s.air and s.foes.size() == 2 and s.freed_squads.size() == 1, "a retry on the ground stays there and keeps the squad that is free")
+	for i in 2:
+		s._harm(s.foes.filter(func(f: Sim.Foe) -> bool: return f.type == "lander" and not f.gone)[0], 9999)
+	_expect(s.foes.any(func(f: Sim.Foe) -> bool: return f.type == "lander" and f.i == 3 and not f.gone), "the last call for help comes after the other squads are free")
 	s.start_over()
 
 

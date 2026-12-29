@@ -79,6 +79,15 @@ static func roam(s: OpenSim) -> void:
 		"giant":
 			_circle(s, here)
 			return
+		"contact":
+			_guard(s, here, s.mission.home)
+			return
+		"moon":
+			_moon(s, here)
+			return
+		"team":
+			_team(s, here)
+			return
 		"training":
 			_train(s, here)
 			return
@@ -205,6 +214,98 @@ static func _circle(s: Variant, here: Vector2) -> void:
 		var turn := clampf(angle_difference(off.angle(), (to - s.at).angle()), -0.5, 0.5)
 		want = s.at + off.normalized().rotated(turn) * 290.0
 	_go(s, here, want)
+
+
+## Fight whatever is closest to the place being guarded, from behind if it has a shield.
+static func _guard(s: Variant, here: Vector2, post: Vector2) -> void:
+	var best: Sim.Foe = null
+	for f: Sim.Foe in s.foes:
+		if not f.ground and (best == null or _worth(f, here, post) < _worth(best, here, post)):
+			best = f
+	if best == null:
+		s.stick = Vector2.ZERO
+		_drift(s, here, post + (here - post).limit_length(150.0), true)
+		return
+	var at := Vector2(best.x, best.y)
+	s.stick = (at - here).normalized() if here.distance_to(at) < 430.0 else Vector2.ZERO
+	var to := at + (here - at).normalized() * 140.0
+	if best.type == "shade":
+		var back := Vector2.DOWN.rotated(best.ang)
+		var off := (here - at).normalized()
+		to = at + off.rotated(clampf(off.angle_to(back), -1.1, 1.1)) * 130.0
+		_drift(s, here, to, absf(off.angle_to(back)) < 0.8)
+		if s.ability != "boost":
+			s.use_button()
+		return
+	if s.ability == "drones" or here.distance_to(at) > 380.0 and absf(angle_difference(s.p.aim - PI / 2.0, (at - here).angle())) < 0.2:
+		s.use_button()
+	_drift(s, here, to, true)
+
+
+static func _worth(f: Sim.Foe, here: Vector2, post: Vector2) -> float:
+	return here.distance_to(Vector2(f.x, f.y)) + 0.5 * post.distance_to(Vector2(f.x, f.y))
+
+
+## The way to a place around the Moon instead of through it
+static func _around(s: Variant, here: Vector2, to: Vector2) -> Vector2:
+	var c: Vector2 = s.moon()
+	var a := here - c
+	var b := to - c
+	if absf(a.angle_to(b)) < 0.7:
+		return to
+	return c + a.normalized().rotated(0.55 * signf(a.angle_to(b))) * maxf(420.0, minf(a.length(), 500.0))
+
+
+static func _moon(s: Variant, here: Vector2) -> void:
+	var goal := _nearest(s, here, "blocker")
+	if goal == null:
+		var h: Variant = s._next_hauler()
+		if h:
+			_guard(s, here, Vector2(h.x, h.y))
+			var at := Vector2(h.x, h.y)
+			var foe := _nearest_flyer(s, at)
+			var to: Vector2 = at + (at - s.moon()).normalized() * 110.0
+			if foe and at.distance_to(Vector2(foe.x, foe.y)) < 420.0:
+				to = Vector2(foe.x, foe.y) + (Vector2(foe.x, foe.y).direction_to(here)) * 130.0
+			_drift(s, here, _around(s, here, to), true)
+		return
+	var at := Vector2(goal.x, goal.y)
+	_face(s, here, at)
+	_drift(s, here, _around(s, here, at + (here - at).normalized().rotated(0.3) * 210.0), here.distance_to(at) < 400.0)
+
+
+static func _nearest_flyer(s: Variant, at: Vector2) -> Sim.Foe:
+	var best: Sim.Foe = null
+	for f: Sim.Foe in s.foes:
+		if not f.ground and (best == null or at.distance_to(Vector2(f.x, f.y)) < at.distance_to(Vector2(best.x, best.y))):
+			best = f
+	return best
+
+
+static func _team(s: Variant, here: Vector2) -> void:
+	if s.falling > 0.0:
+		s.move = Vector2.ZERO
+		return
+	if s.air:
+		var lander := _nearest(s, here, "lander")
+		if lander:
+			var spot := Vector2(lander.x, lander.y)
+			_face(s, here, spot)
+			_go(s, here, spot + (here - spot).rotated(0.35).normalized() * 210.0)
+		return
+	var goal := _nearest(s, here, "node")
+	if goal == null:
+		goal = _nearest(s, here, "mind")
+	if goal == null:
+		return
+	var at := Vector2(goal.x, goal.y)
+	_face(s, here, at)
+	if goal.type == "mind":
+		_drift(s, here, at + (here - at).rotated(0.4).normalized() * 210.0, true)
+		return
+	var off: Vector2 = here - s.at
+	var turn := clampf(angle_difference(off.angle(), (at - s.at).angle()), -0.6, 0.6)
+	_drift(s, here, s.at + off.normalized().rotated(turn) * 300.0, true)
 
 
 ## Push so that the ship drifts to a place, slowing down in time if it has to stop there.
