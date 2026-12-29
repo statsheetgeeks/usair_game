@@ -92,7 +92,21 @@ The chapter ends with a page about Hiroshima and Nagasaki. There is nothing to p
 | 3. Two Bases | Defend your base and destroy theirs. When the satellite is overhead, **HIT THEIRS** or **HELP OURS** strikes the base you're farther from |
 | 4. The Giant | Circle a huge machine to break its engines, staying ahead of its beam, then destroy its core |
 
-This chapter uses both thumbs. The left thumb moves the plane, fastest nose first, slower sideways and slowest backward. The right thumb turns the nose, and the guns fire wherever it points. Lift the right thumb and the nose follows the flight.
+From chapter 9 on, missions use both thumbs. The left thumb moves the plane, fastest nose first, slower sideways and slowest backward. The right thumb turns the nose, and the guns fire wherever it points. Lift the right thumb and the nose follows the flight.
+
+**Bonus: Space training** (invented)
+
+| Mission | What's new |
+| --- | --- |
+| Space Training | Nothing slows you down in space, so the ship keeps drifting. Test three prototypes, then pick one. Its ability (boost, shield or drones) carries over to chapter 10 |
+
+**Chapter 10: The Space Force and the invaders** (all invented)
+
+| Mission | What's new |
+| --- | --- |
+| 1. First Contact | Guard a station from scouts whose shields cover only their front. Drift past them, then turn and fire |
+| 2. Dark Side of the Moon | The Moon's gravity pulls you in and speeds you up. Break a blockade, then bring supply ships to the far side |
+| 3. One Team | Break the mothership, then follow its landers down to the ground and free the last pinned infantry |
 
 Every mission is open from the start while the game is being tested. A Mission Objective page comes before each one, with the story, what to do, how to fly it, and whether your bullets can hurt your own side.
 
@@ -115,7 +129,7 @@ After being shot down, you restart at the last checkpoint with full health on ev
 3. In Godot's Project Manager, click **Import**, choose the `project.godot` file in the unzipped folder, and open it. The first time takes a minute while Godot prepares the pictures and sounds.
 4. Press **F5** (**Cmd+B** on a Mac), or the play button at the top right.
 
-Drag with the mouse to fly, or use the arrow keys. **P** pauses. **Space** is the extra button: it works the red button in missions that have one, sends your wingman in Meuse-Argonne, and aims at the nearest enemy in Black Thursday and chapter 9. **E** calls the satellite strike in Two Bases.
+Drag with the mouse to fly, or use the arrow keys. **P** pauses. **Space** is the extra button: it works the red button in missions that have one, sends your wingman in Meuse-Argonne, and aims at the nearest enemy in Black Thursday and chapter 9. **E** is the button between the thumbs, such as the satellite strike in Two Bases or a spaceship's ability.
 
 ## Put it on an Android phone from Godot
 
@@ -164,6 +178,7 @@ To switch, change `"generic"` to `"historic"` in `scripts/art.gd`. To make a new
 
 - `scripts/sim.gd` holds the rules. It doesn't draw anything.
 - `scripts/open_sim.gd` adds flying in every direction, only for missions whose file sets `open` (the size of the map). It has the flying, the camera and the flying enemies, and builds only on `sim.gd`, so it can be reused in another game. `open_siege.gd`, `open_bases.gd` and `open_giant.gd` add the goals of missions 2 to 4 in chapter 9.
+- `scripts/open_space.gd` adds drifting and the ships' abilities. `open_training.gd`, `open_contact.gd`, `open_moon.gd` and `open_team.gd` add the goals of the bonus and chapter 10.
 - `scripts/view.gd` draws the battlefield, `scripts/screens.gd` the score and menus, and `scripts/sound.gd` plays the sounds.
 - `scripts/main.gd` connects them and handles touch, pausing and saving.
 - `tools/art-source` has the code that draws every picture and sound. It is only needed to redraw them.

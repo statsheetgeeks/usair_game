@@ -39,6 +39,10 @@ const MISSIONS := [
 	"res://missions/34_break_the_siege.gd",
 	"res://missions/35_two_bases.gd",
 	"res://missions/36_the_giant.gd",
+	"res://missions/37_space_training.gd",
+	"res://missions/38_first_contact.gd",
+	"res://missions/39_dark_side.gd",
+	"res://missions/40_one_team.gd",
 ]
 const CLOSING_AFTER := "res://missions/11_leyte.gd"
 const CHAPTERS := ["Chapter 1\nWorld War I, 1918", "Chapter 2\nWorld War II, 1941 to 1942", "Chapter 3\nWorld War II, 1943 to 1945",
@@ -46,7 +50,9 @@ const CHAPTERS := ["Chapter 1\nWorld War I, 1918", "Chapter 2\nWorld War II, 194
 	"Chapter 6\nVietnam, 1966 to 1972",
 	"Chapter 7\nPanama, the Gulf and the Balkans, 1989 to 1999",
 	"Chapter 8\n2001 to the present",
-	"Chapter 9\nThe future: any direction"]
+	"Chapter 9\nThe future: any direction",
+	"Bonus\nSpace training",
+	"Chapter 10\nThe Space Force and the invaders"]
 const THUMB := 46.0             ## how far a thumb slides for full speed on an open map
 const TICK := 1.0 / 60.0
 
@@ -62,6 +68,7 @@ var best: Array = []             ## for each mission, the best score at each dif
 var medals: Array = []           ## for each mission and difficulty: [finished, special goal, 1 hit or none]
 var sound_on := true
 var test_cutout := 0.0           ## tests set this to stand in for a phone's camera cutout
+var ability := "boost"           ## the ship picked in the space training: boost, shield or drones
 var _space := false              ## the space bar is held
 var _just_opened := -1           ## the difficulty the last win unlocked, or -1
 var _finger := -1                ## the finger flying the plane
@@ -105,6 +112,8 @@ func _choose(i: int) -> void:
 	current = i
 	sim = OpenSim.pick(missions[i])
 	sim.tune = tune
+	if sim is SpaceSim:
+		(sim as SpaceSim).carry = ability
 	sim.calm = DisplayServer.accessibility_should_reduce_animation() == 1
 	sim.sound.connect(sound.play)
 	sim.hinted.connect(_on_hint)
@@ -112,6 +121,7 @@ func _choose(i: int) -> void:
 	sim.lost.connect(_on_lost)
 	sim.won.connect(_on_won)
 	view.art.load_ground(missions[i].ground)
+	view._loaded = missions[i].ground
 	sound.jet(missions[i].jet)
 	view.sim = sim
 	screens.brief(missions[i])
@@ -181,8 +191,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_push_stick(event.position)
 	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_P, KEY_ESCAPE]:
 		_toggle_pause()
-	elif event is InputEventKey and event.pressed and event.physical_keycode == KEY_E and state == State.PLAY and sim.mission.rules == "bases":
-		sim.call("strike")
+	elif event is InputEventKey and event.pressed and event.physical_keycode == KEY_E and state == State.PLAY and sim is OpenSim:
+		(sim as OpenSim).use_button()
 	elif event is InputEventKey and not event.echo and event.physical_keycode == KEY_SPACE and state == State.PLAY:
 		sim.press(event.pressed)
 		screens.press_action(event.pressed)
@@ -213,8 +223,9 @@ func _touch(finger: int, at: Vector2) -> void:
 ## starts wherever the thumb comes down.
 func _put_thumb(finger: int, at: Vector2) -> void:
 	at -= view.position
-	if sim.mission.rules == "bases" and sim.call("ready_to_strike") and at.distance_to(view.strike_spot()) < 46.0:
-		sim.call("strike")
+	var button := (sim as OpenSim).button()
+	if button and button.ready and at.distance_to(view.button_spot()) < 46.0:
+		(sim as OpenSim).use_button()
 		return
 	if at.x < Sim.W / 2:
 		if _finger == -1:
@@ -410,6 +421,8 @@ func _on_lost(blame: String) -> void:
 
 
 func _on_won() -> void:
+	if sim.get("picked"):
+		ability = sim.get("picked")
 	var l := Sim.LEVELS.find(sim.level)
 	var record: bool = sim.score > best[current][l]
 	best[current][l] = maxi(best[current][l], sim.score)
@@ -442,6 +455,7 @@ func _load() -> void:
 				medals[i][l] = f.get_value(_key(i, l), "medals", medals[i][l])
 		level = clampi(f.get_value("settings", "level", 0), 0, Sim.LEVELS.size() - 1)
 		sound_on = f.get_value("settings", "sound", true)
+		ability = f.get_value("settings", "ability", ability)
 		for k: String in tune:
 			tune[k] = f.get_value("tune", k, tune[k])
 	sound.set_on(sound_on)
@@ -455,6 +469,7 @@ func _save() -> void:
 			f.set_value(_key(i, l), "medals", medals[i][l])
 	f.set_value("settings", "level", level)
 	f.set_value("settings", "sound", sound_on)
+	f.set_value("settings", "ability", ability)
 	for k: String in tune:
 		f.set_value("tune", k, tune[k])
 	f.save(SAVE)

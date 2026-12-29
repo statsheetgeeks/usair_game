@@ -8,6 +8,7 @@ class_name OpenSim extends Sim
 ##
 ## This file has the flying, the camera, the flying enemies and the first goal (guarding crews). The other
 ## kinds of mission build on it: open_siege.gd, open_bases.gd and open_giant.gd.
+## open_space.gd changes how it flies, for missions in space.
 
 const AHEAD := 215.0       ## top speed nose first, in units per second
 const SIDEWAYS := 150.0
@@ -36,6 +37,8 @@ var roam_wait := 0.0
 var told := {}
 var towers: Array[Rect2] = []   ## nothing flies or shoots through these
 var win_wait := 2.6
+var ground := ""          ## the folder with the map being flown over
+var ship := ""            ## the picture of what you are flying
 var crashed := 0           ## charging machines that hit a tower
 
 
@@ -58,6 +61,8 @@ func reset(_cp := 0, keep := {}) -> void:
 	crews.clear()
 	pockets.clear()
 	towers = mission.towers
+	ship = mission.plane
+	ground = mission.ground
 	p.gun = maxi(p.gun, mission.guns)
 	var done: Array = keep.get("done", [])
 	var at := mission.start
@@ -183,8 +188,7 @@ func _steer(dt: float) -> void:
 	elif push.length() > 0.2 and lazy > NOSE_WAIT:
 		want = push.angle() + PI / 2.0
 	p.aim = rotate_toward(p.aim, want, TURN * dt)
-	var top := top_speed(angle_difference(p.aim, push.angle() + PI / 2.0)) * mission.handling
-	speed = speed.move_toward(push * top, PUSH * dt)
+	_push(push, dt)
 	var free := _clear_of(Vector2(p.x, p.y) + speed * dt, 20.0)
 	_place(free.x, free.y)
 	# It leans into sideways movement
@@ -201,6 +205,22 @@ func _steer(dt: float) -> void:
 			_shoot(side[0], side[1])
 	if p.hp <= 1 and randf() < 0.3:
 		_puff(p.x, p.y, "smoke", 0, 0, 5, 0.6)
+
+
+## Turn the left thumb into speed. In the air the plane stops when the thumb lifts.
+func _push(push: Vector2, dt: float) -> void:
+	var top := top_speed(angle_difference(p.aim, push.angle() + PI / 2.0)) * mission.handling
+	speed = speed.move_toward(push * top, PUSH * dt)
+
+
+## The button between the thumbs, in missions that have one: what it says, whether it is ready, and how far
+## along it is until then (left seconds of full).
+func button() -> Dictionary:
+	return {}
+
+
+func use_button() -> void:
+	pass
 
 
 ## Keep the plane a little above the middle, because thumbs cover the bottom, and look ahead of the nose.
@@ -346,6 +366,11 @@ func _machine(type: String, at: Vector2, i: int) -> Foe:
 	return f
 
 
+## How far away an enemy is forgotten
+func _lost_at() -> float:
+	return 1100.0
+
+
 ## Where this enemy is going: the plane, or whatever you are guarding
 func _prey(f: Foe) -> Vector2:
 	var k := loading()
@@ -433,7 +458,7 @@ func _think(f: Foe, dt: float) -> void:
 		_hurt("ram")
 		if f.type == "wasp" and p.safe > 1.5 and not f.gone:
 			_kill(f)
-	if here.distance_to(you) > 1100.0:   # left far behind
+	if here.distance_to(you) > _lost_at():   # left far behind
 		f.gone = true
 
 
@@ -458,6 +483,10 @@ func _step_open_shots(dt: float) -> void:
 		for f in foes:
 			if not f.gone and _near(f.x, f.y, b.x, b.y, f.r + 3.0):
 				b.gone = true
+				if _deflects(f, b):
+					f.near = true
+					_puff(b.x, b.y, "ring", 0, 0, 12, 0.18)
+					break
 				_puff(b.x, b.y, "spark", (randf() - 0.5) * 120.0, 60, 6, 0.15)
 				_harm(f, 1)
 				break
@@ -480,6 +509,11 @@ func _harm(f: Foe, n: int) -> void:
 	sound.emit("hit")
 	if f.hp <= 0:
 		_kill(f)
+
+
+## Whether an enemy's shield stops this shot
+func _deflects(_f: Foe, _b: Shot) -> bool:
+	return false
 
 
 ## A shot meant for whatever you are guarding

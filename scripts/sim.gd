@@ -415,6 +415,7 @@ var next_wave := 0
 var next_hint := 0
 var shake := 0.0
 var freeze := 0.0
+var note := ""             ## added to the text on the winning screen
 var won_for := 0.0      ## seconds since the ace went down, 0 while the fight is on
 var dead_for := 0.0     ## seconds since the player was shot down, 0 while flying
 
