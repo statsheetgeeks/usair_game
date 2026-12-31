@@ -4,6 +4,7 @@
 [ext_resource type="Script" path="res://scripts/view.gd" id="2"]
 [ext_resource type="Script" path="res://scripts/screens.gd" id="3"]
 [ext_resource type="Script" path="res://scripts/sound.gd" id="4"]
+[ext_resource type="Script" path="res://scripts/deep_view.gd" id="6"]
 [ext_resource type="Script" path="res://scripts/ads.gd" id="5"]
 
 [node name="Main" type="Node"]
@@ -11,6 +12,9 @@ script = ExtResource("1")
 
 [node name="View" type="Node2D" parent="."]
 script = ExtResource("2")
+
+[node name="Deep" type="Node3D" parent="."]
+script = ExtResource("6")
 
 [node name="Screens" type="CanvasLayer" parent="."]
 script = ExtResource("3")

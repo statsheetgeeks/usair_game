@@ -16,6 +16,7 @@ signal sound_toggled(on: bool)
 signal play
 signal missions_opened
 signal progress_opened
+signal trial_opened
 signal home
 signal testing_toggled
 signal endless_toggled
@@ -215,7 +216,7 @@ func brief(m: Mission) -> void:
 	push(Vector2.ZERO)
 	_action_label.text = m.action
 	_action_label.add_theme_font_size_override("font_size", 21 if m.action.length() < 6 else 15)
-	_hint.offset_top = -132.0 if _action_on else -84.0 if m.radar else -184.0 if m.bombers else -28.0
+	_hint.offset_top = -160.0 if m.deep else -132.0 if _action_on else -84.0 if m.radar else -184.0 if m.bombers else -28.0
 	_hint.offset_bottom = _hint.offset_top
 	var high := m.open != Vector2.ZERO or m.chaff or m.identify or m.missiles == "maverick" or m.bomber_pic in ["f16", "cv22"]   # clear of the planes or tanks behind you
 	_hint.anchor_top = 0.0 if high else 1.0
@@ -514,6 +515,7 @@ func _build_title() -> void:
 	_play_note.add_theme_color_override("font_color", NAVY)
 	_lives.append(_lives_line(v))
 	_lives[0].add_theme_color_override("font_color", NAVY)
+	_button(v, "New: fly in 3D", trial_opened.emit, true)
 	var pair := HBoxContainer.new()
 	pair.add_theme_constant_override("separation", 10)
 	v.add_child(pair)
@@ -546,7 +548,7 @@ func _build_missions(missions: Array[Mission]) -> void:
 	var number := 0
 	for i in missions.size():
 		number = 1 if i == 0 or missions[i].chapter != missions[i - 1].chapter else number + 1
-		var label := missions[i].name if _chapter_names[missions[i].chapter].begins_with("Bonus") else "%d.  %s" % [number, missions[i].name]
+		var label := missions[i].name if _chapter_names[missions[i].chapter].begins_with("Bonus") or missions[i].trial else "%d.  %s" % [number, missions[i].name]
 		var b := _button(_chapters[missions[i].chapter], label, chosen.emit.bind(i))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.mouse_filter = Control.MOUSE_FILTER_PASS   # so that a slide over a button scrolls the list

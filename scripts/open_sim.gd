@@ -44,6 +44,8 @@ var crashed := 0           ## charging machines that hit a tower
 
 ## The right set of rules for a mission
 static func pick(m: Mission) -> Sim:
+	if m.deep:
+		return DeepSim.new(m)
 	if m.open == Vector2.ZERO:
 		return Sim.new(m)
 	return load("res://scripts/open_%s.gd" % m.rules).new(m) if m.rules else OpenSim.new(m)

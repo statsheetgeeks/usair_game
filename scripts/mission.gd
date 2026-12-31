@@ -76,6 +76,10 @@ var ground_down := ""                  ## the second map, for the part of the la
 var guns := 1                          ## how wide its plane's fire is at the start, up to 4
 var guards: Array[Array] = []          ## the groups that attack each crew on it
 var roam_gap := 7.0                    ## seconds between enemies that wander over it
+var deep := false                      ## it is flown from behind the plane in 3D, with scripts/deep_sim.gd
+var trial := false                     ## it stands outside the story: always open, and Play never leads to it
+var course: Array[Array] = []          ## the shape of a 3D canyon: [seconds, half its width, turn, climb]
+var radar_from := 0.0                  ## when the radar over it switches on
 var level_notes: Array[String] = []    ## what each difficulty changes, if it isn't the usual
 var won_text := ""
 var solemn := false                    ## the page after it tells of real deaths, so no ad plays during or after it
@@ -90,6 +94,8 @@ func count(type: String) -> int:
 
 ## Whether your own bullets can hurt your side, as told on the Mission Objective page: [heading, text]
 func friendly_fire() -> Array[String]:
+	if deep:
+		return ["New: you fly behind the plane", "Everything is ahead of you, near or far. Your bullets can't hurt your own side here."]
 	if identify:
 		return ["New rule: check before you fire", "Some of the planes ahead are on your side, and your missiles can hit them. Shoot down two friends and the mission fails."]
 	if grid:
