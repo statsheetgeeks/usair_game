@@ -515,7 +515,7 @@ func _build_title() -> void:
 	_play_note.add_theme_color_override("font_color", NAVY)
 	_lives.append(_lives_line(v))
 	_lives[0].add_theme_color_override("font_color", NAVY)
-	_button(v, "New: fly in 3D", trial_opened.emit, true)
+	_button(v, "New: Midway in 3D", trial_opened.emit, true)
 	var pair := HBoxContainer.new()
 	pair.add_theme_constant_override("separation", 10)
 	v.add_child(pair)

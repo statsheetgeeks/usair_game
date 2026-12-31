@@ -2,117 +2,104 @@ class_name DeepSim extends Sim
 ## The rules of a mission flown from behind the plane, with real depth. Only for missions that set `deep`.
 ## Like sim.gd it draws nothing: deep_view.gd shows it in 3D and deep_hud.gd draws the sights over it.
 ##
-## Lengths are in meters. x is right of the middle of the canyon, y is up from its floor, and z is how far
-## ahead of the plane something is. The plane is always at z = 0, and the canyon moves toward it.
+## Lengths are in meters. x is right, y is up from the sea, and z is how far ahead of the plane something is.
+## The plane is always at z = 0, and the sea and the ships move toward it.
+##
+## Everything here moves by speed times the time since the last step, and main.gd takes one step for every
+## picture on the screen. That keeps the movement smooth on phones that show 60, 90 or 120 pictures a second.
 
-const AHEAD := 330.0           ## how far ahead things appear
-const RIM := 42.0              ## the height of the canyon's edge. Radar sees a plane above it
-const TOP := 58.0
-const FLOOR := 3.0
-const GAIN := 0.062            ## meters flown for each unit a finger slides
-const PLANE := 1.0             ## how wide the plane is when rocks and bullets are checked: smaller than it looks
-const BOLT_SPEED := 74.0
-const TRACER_SPEED := 270.0
-const GUN_RANGE := 135.0
-const LOCK_RANGE := 155.0
-const LOCKS := 4               ## the most missiles that can be ready
-const RELOAD := 1.5            ## seconds to load another
-const MISSILE_DAMAGE := 12
-const SEEN_TIME := 1.7         ## seconds above the rim before radar has you
-const SLABS := [[-2.0, 15.0], [15.0, 60.0]]   ## the low and high beams of the last machine
-const POINTS := {"wasp": 100, "lancer": 150, "turret": 150, "relay": 400, "seeker": 50, "pod": 1000, "core": 3000}
-const HP := {"wasp": 8, "lancer": 13, "turret": 14, "relay": 30, "seeker": 1, "pod": 120, "core": 280}
-const SIZE := {"wasp": 2.9, "lancer": 2.8, "turret": 3.6, "relay": 4.6, "seeker": 1.3, "pod": 3.6, "core": 3.8}
+const SIDE := 32.0             ## how far the plane can go to each side
+const LOW := 3.5
+const HIGH := 30.0
+const RUN_HEIGHT := 4.5        ## the plane flies this low while the torpedo button is held
+const SPEED := Vector2(27.0, 19.0)   ## how fast it goes across and up with the thumb pushed all the way
+const PLANE := 1.1             ## how wide the plane is when bullets are checked: smaller than it looks
+const BOLT_SPEED := 66.0
+const TRACER_SPEED := 230.0
+const GUN_RANGE := 160.0
+const SIGHTED := 1000.0        ## how far off a carrier appears
+const DROP_FROM := 640.0       ## a torpedo can be lined up from this far away
+const DROP_TO := 130.0         ## and no nearer than this
+const STEADY_TIME := 1.8
+const TORPEDO_RUN := 52.0      ## how much faster than the plane a torpedo goes
+const SHIP_SPEED := 9.0
+const HALF_SHIP := 40.0        ## how far from a carrier's middle a torpedo still reaches her
+const POINTS := {"scout": 100, "destroyer": 800}
+const HP := {"scout": 4, "destroyer": 30}
+const SIZE := {"scout": 2.5, "destroyer": 4.5}
+## Where ships can be flown into: half the length across, half along, and the height
+const HULLS := {"destroyer": Vector3(3.0, 14.0, 6.0), "carrier": Vector3(46.0, 7.5, 12.5)}
 
-## Anything out there: an enemy, a rock in the way or something to pick up
 class Thing:
 	var kind := ""
 	var x := 0.0
 	var y := 0.0
-	var z := AHEAD
-	var x0 := 0.0
-	var y0 := 0.0
+	var z := 0.0
 	var i := 0
 	var hp := 1
 	var r := 0.0
 	var age := 0.0
 	var cool := 0.0
-	var flash := 0.0
-	var vx := 0.0
-	var vy := 0.0
-	var aimed := 0.0           ## how long it has been in the ring, 0 to 1
-	var locked := false        ## a missile will go to it
-	var still := false         ## it stands on the ground
-	var behind := false        ## it came from behind you
-	var charge := 0.0          ## seconds a charging machine has been aiming
-	var parts: Array = []      ## what a rock or laser is made of: [from, to, thickness], seen from the front
-	var move := 0.0            ## how far a laser slides up and down
+	var vel := Vector3.ZERO        ## how it moves as seen from the plane
+	var bank := 0.0
+	var path: Curve3D              ## the way an enemy plane flies, seen from yours
+	var lasts := 1.0               ## how many seconds that takes
+	var hurt := 0.0                ## fades from 1 after a hit
+	var sinking := 0.0
+	var way := 1.0
+	var turning := 0.0             ## seconds since a good run made a carrier turn away
 	var passed := false
-	var near := false
 	var gone := false
 
-## A bullet from an enemy
 class Bolt:
-	var x := 0.0
-	var y := 0.0
-	var z := 0.0
-	var vx := 0.0
-	var vy := 0.0
-	var vz := 0.0
+	var at := Vector3.ZERO
+	var vel := Vector3.ZERO
 	var by := ""
 	var gone := false
 
-## One of yours
 class Tracer:
-	var x := 0.0
-	var y := 0.0
-	var z := 0.0
-	var vx := 0.0
-	var vy := 0.0
+	var at := Vector3.ZERO
+	var vel := Vector3.ZERO
 	var gone := false
 
-class Missile:
+class Fish:                        ## a torpedo in the water
 	var x := 0.0
-	var y := 0.0
 	var z := 0.0
 	var age := 0.0
-	var side := 1.0
-	var mark: Thing
 	var gone := false
 
-## Fire, smoke, sparks, spray and words, all in the same space as everything else
+## A shell that lands in the sea and throws up a column of water
+class Spout:
+	var x := 0.0
+	var z := 0.0
+	var age := 0.0
+	var gone := false
+	const WARN := 1.0
+	const LASTS := 2.4
+
+## Fire, smoke, foam and words
 class Bit:
 	var kind := ""
-	var x := 0.0
-	var y := 0.0
-	var z := 0.0
-	var vx := 0.0
-	var vy := 0.0
-	var vz := 0.0
+	var at := Vector3.ZERO
+	var vel := Vector3.ZERO
 	var r := 1.0
 	var age := 0.0
 	var life := 0.5
 	var text := ""
 
-var dist := 0.0            ## how far the plane has flown
-var at := Vector2.ZERO     ## where the plane is, across and up
-var to := Vector2.ZERO     ## where the finger has sent it
+var dist := 0.0
+var at := Vector2(0, 14)       ## where the plane is, across and up
 var vel := Vector2.ZERO
+var push := Vector2.ZERO       ## how the thumb or the keys push, up to 1 long
 var things: Array[Thing] = []
 var bolts: Array[Bolt] = []
 var tracers: Array[Tracer] = []
-var missiles: Array[Missile] = []
+var fish: Array[Fish] = []
+var spouts: Array[Spout] = []
 var bits: Array[Bit] = []
-var boss: Thing
-var pods: Array[Thing] = []
-var slab := -1             ## which of SLABS the last machine is about to fill, or -1
-var slab_time := 0.0       ## seconds since it was announced
-var seen := 0.0            ## how close the radar is to a fix on you, 0 to 1
-var ready := float(LOCKS)
-var relays := 0
-var _turn := 0             ## which attack comes next
-var _until := 0.0
-var _side := 1.0
+var flat_top: Thing            ## the carrier ahead
+var _foam := 0.0
+var _puffs := 0.0
 
 
 func _init(m: Mission) -> void:
@@ -120,115 +107,86 @@ func _init(m: Mission) -> void:
 	reset()
 
 
-func _reinforce() -> void:
-	super()
-	var sent := 0
-	var added := 0
-	for i in mission.waves.size():
-		if mission.waves[i].type in ["wasp", "lancer"]:
-			sent += mission.waves[i].get("n", 1)
-			extra[i] = roundi(sent * level.more) - added
-			added += extra[i]
-
-
 func reset(cp := 0, keep := {}) -> void:
 	super(cp, keep)
-	relays = keep.get("relays", 0)
-	saved.relays = relays
-	dist = time * mission.scroll
-	at = Vector2(0, 50.0 if cp == 0 else 22.0)
-	to = at
+	dist = scroll
+	at = Vector2(0, 14)
 	vel = Vector2.ZERO
-	for list: Array in [things, bolts, tracers, missiles, bits, pods]:
+	push = Vector2.ZERO
+	for list: Array in [things, bolts, tracers, fish, spouts, bits]:
 		list.clear()
-	boss = null
-	slab = -1
-	seen = 0.0
-	ready = LOCKS
+	flat_top = null
 	p.safe = 2.0
-
-
-func _save() -> void:
-	super()
-	saved.relays = relays
 
 
 func fly_on() -> void:
 	super()
 	bolts.clear()
-	seen = 0.0
-	if slab >= 0:
-		slab = -1
-		_until = 2.0
-	for t in things:
-		if t.kind == "seeker":
-			t.gone = true
-	at.y = maxf(at.y, 14.0)
-	to = at
+	spouts.clear()
+	at.y = maxf(at.y, 12.0)
+	vel = Vector2.ZERO
 
 
-func progress() -> Array[int]:
-	return [relays, mission.count("relay")]
-
-
-## The canyon at a distance from the start: half its width, how sharply it turns and how steeply it climbs
-func course(d: float) -> Vector3:
-	var t := d / mission.scroll
-	var keys: Array = mission.course
-	for i in range(1, keys.size()):
-		if t < keys[i][0]:
-			var k := smoothstep(keys[i - 1][0], keys[i][0], t)
-			return Vector3(lerpf(keys[i - 1][1], keys[i][1], k), lerpf(keys[i - 1][2], keys[i][2], k), lerpf(keys[i - 1][3], keys[i][3], k))
-	return Vector3(keys[-1][1], keys[-1][2], keys[-1][3])
-
-
-func drag(by: Vector2) -> void:
-	if dead_for > 0.0 or won_for > 0.0:
-		return
-	var k: float = GAIN * tune.handling * mission.handling
-	_send(to + Vector2(by.x, -by.y) * k)
-
-
-## Keep the plane between the walls, or clear of the ground when it is over the top of them
-func _send(where: Vector2) -> void:
-	var half := course(dist).x
-	var wall := half - 3.0
-	where.x = clampf(where.x, -half - 6.0, half + 6.0)
-	where.y = clampf(where.y, FLOOR, TOP)
-	if at.y < RIM + 3.0:
-		where.x = clampf(where.x, -wall, wall)
-	elif absf(at.x) > wall:
-		where.y = maxf(where.y, RIM + 3.5)
-	to = where
+## Fingers don't drag the plane in these missions. They set stick instead.
+func drag(_by: Vector2) -> void:
+	pass
 
 
 func press(down: bool) -> void:
 	if dead_for > 0.0 or won_for > 0.0:
 		action = false
 		return
+	if action and not down:
+		if p.steady >= 1.0 and in_reach():
+			_launch()
+		elif not in_reach():
+			_tell("Wait for a carrier" if flat_top == null or flat_top.z > DROP_FROM else "Too close. Climb!")
+		else:
+			_tell("Hold until the lines meet")
 	if down and not action:
-		_launch_missiles()
+		p.steady = 0.0
 	action = down
 
 
+func _tell(text: String, life := 1.2) -> void:
+	fx = fx.filter(func(e: Fx) -> bool: return e.kind != "text")
+	_say(W / 2, 0, text, 0.0, life, true)
+
+
+## Whether there is a carrier to line up on
+func in_reach() -> bool:
+	return flat_top != null and flat_top.turning == 0.0 and flat_top.z < DROP_FROM and flat_top.z > DROP_TO
+
+
+## Whether a torpedo dropped now would reach the carrier: how far from her middle, in ship halves
+func aim_error() -> float:
+	if flat_top == null:
+		return 9.0
+	var left := flat_top.z / (ground_speed + TORPEDO_RUN)
+	return (at.x - (flat_top.x + flat_top.way * SHIP_SPEED * left)) / HALF_SHIP
+
+
 func step(dt: float) -> void:
-	if freeze > 0.0:
-		freeze -= dt
-		return
 	elapsed += dt
-	if boss == null:
-		time += dt
 	ground_speed = mission.scroll
+	if flat_top == null or flat_top.turning > 0.0:   # each carrier holds the mission until she turns away
+		time += dt
 	dist += ground_speed * dt
 	scroll = dist
-	shake *= 0.88
+	shake *= pow(0.02, dt)
 	p.safe -= dt
 	_checkpoints()
 	while next_wave < mission.waves.size() and mission.waves[next_wave].t <= time:
 		var w := mission.waves[next_wave]
-		for i: int in w.get("n", 1) + extra[next_wave]:
-			queue.append({"at": elapsed + w.get("gap", 0.0) * i, "i": i, "wave": w})
+		var n: int = w.get("n", 1) + extra[next_wave]
 		next_wave += 1
+		if w.type == "end":
+			won_for = 0.01
+			bolts.clear()
+			spouts.clear()
+			continue
+		for i in n:
+			queue.append({"at": elapsed + maxf(w.get("gap", 0.0), 0.0) * i, "i": i, "wave": w})
 	for q in queue:
 		if q.at <= elapsed:
 			_appear(q.wave, q.i)
@@ -240,28 +198,26 @@ func step(dt: float) -> void:
 	if dead_for == 0.0:
 		_steer(dt)
 		if won_for == 0.0:
-			_track(dt)
-			_watch(dt)
+			_line_her_up(dt)
+			_guns(dt)
 	for t in things:
 		_step_thing(t, dt)
-	if boss:
-		_step_boss(dt)
 	_step_bolts(dt)
 	_step_tracers(dt)
-	_step_missiles(dt)
+	_step_fish(dt)
+	_step_spouts(dt)
 	for b in bits:
 		b.age += dt
-		b.x += b.vx * dt
-		b.y += b.vy * dt
-		b.z += b.vz * dt
+		b.at += b.vel * dt
 	for e in fx:
 		e.age += dt
 	var live := func(o: Variant) -> bool: return not o.gone
 	things = things.filter(live)
 	bolts = bolts.filter(live)
 	tracers = tracers.filter(live)
-	missiles = missiles.filter(live)
-	bits = bits.filter(func(b: Bit) -> bool: return b.age < b.life and b.z > -30.0)
+	fish = fish.filter(live)
+	spouts = spouts.filter(live)
+	bits = bits.filter(func(b: Bit) -> bool: return b.age < b.life and b.at.z > -30.0)
 	fx = fx.filter(func(e: Fx) -> bool: return e.age < e.life)
 
 	if dead_for > 0.0:
@@ -271,569 +227,453 @@ func step(dt: float) -> void:
 			lost.emit(_worst())
 	if won_for > 0.0:
 		won_for += dt
-		if won_for > 4.5:
+		if won_for > 3.6:
 			won.emit()
 
 
+## The thumb sets a speed, not a distance: the plane keeps going for as long as it is pushed.
 func _steer(dt: float) -> void:
-	if won_for > 0.0:   # up and out of the canyon
-		to = Vector2(at.x * 0.98, minf(TOP + 30.0, 14.0 + maxf(0.0, won_for - 0.8) * 26.0 + at.y * 0.35))
+	push = (stick + steer).limit_length(1.0)
+	var want: Vector2 = Vector2(push.x, -push.y) * SPEED * (tune.handling / DEFAULTS.handling)
+	if won_for > 0.0:   # climb away for home
+		want = Vector2(-at.x * 0.3, 5.0)
+	elif action:        # a torpedo run is flown low, with a lighter touch from side to side
+		want = Vector2(want.x * 0.55, (RUN_HEIGHT - at.y) * 2.6)
+	# It slows down as it nears the edges, instead of stopping dead
+	want.x = clampf(want.x, minf(0.0, -(at.x + SIDE) * 3.0), maxf(0.0, (SIDE - at.x) * 3.0))
+	want.y = clampf(want.y, minf(0.0, -(at.y - LOW) * 3.0), maxf(0.0, (HIGH + maxf(0.0, won_for) * 6.0 - at.y) * 3.0))
+	vel += (want - vel) * (1.0 - exp(-7.0 * dt))
+	at += vel * dt
+	p.bank = clampf(vel.x / SPEED.x, -1.0, 1.0)
+	_foam -= dt
+	if at.y < 7.0 and _foam <= 0.0:
+		_foam = 0.05
+		for side: float in [-1.0, 1.0]:
+			_bit("foam", Vector3(at.x + side * 1.6, 0.3, -1.0), Vector3(side * 2.5, 1.6, -ground_speed), randf_range(0.4, 0.8), 0.55)
+
+
+## Torpedo runs are lined up by holding the button and not steering, as in the first Midway.
+func _line_her_up(dt: float) -> void:
+	if action and in_reach() and absf(vel.x) < 5.0 and at.y < RUN_HEIGHT + 3.0:
+		var before := p.steady
+		p.steady = minf(1.0, p.steady + dt / STEADY_TIME)
+		if before < 1.0 and p.steady >= 1.0:
+			sound.emit("order")
 	else:
-		_send(to + Vector2(steer.x, -steer.y) * 27.0 * dt)
-	var before := at
-	at += ((to - at) * minf(1.0, dt * 11.0)).limit_length(62.0 * dt)
-	vel = vel.lerp((at - before) / dt, minf(1.0, dt * 10.0))
-	p.bank = clampf(vel.x / 26.0, -1.0, 1.0)
-	if at.y < 6.0 and won_for == 0.0 and randf() < 0.5:   # spray off the river
-		_bit("spray", at.x + randf_range(-1.2, 1.2), 0.8, -2.0, randf_range(-3, 3), randf_range(3, 8), -40.0, randf_range(0.3, 0.7), 0.5)
+		p.steady = maxf(0.0, p.steady - dt * (1.6 if action else 6.0))
 
 
-# ---- Your guns and missiles
+func _launch() -> void:
+	var f := Fish.new()
+	f.x = at.x
+	f.z = 3.0
+	fish.append(f)
+	p.steady = 0.0
+	sound.emit("drop")
+	_splash(Vector3(at.x, 0.2, 5.0), 0.8)
 
-## Where the middle of the ring points, z meters ahead
-func sight(_z: float) -> Vector2:
-	return at
+
+func _step_fish(dt: float) -> void:
+	for f in fish:
+		f.age += dt
+		f.z += TORPEDO_RUN * dt
+		var foam := int(f.age * 24.0) != int((f.age - dt) * 24.0)
+		if foam:
+			_bit("wake", Vector3(f.x, 0.25, f.z - 2.0), Vector3(0, 0, -ground_speed), 1.0, 2.2)
+		var c := flat_top
+		if c == null or c.turning > 0.0:
+			if f.z > 700.0:
+				f.gone = true
+			continue
+		if f.z < c.z - 4.0:
+			continue
+		f.gone = true
+		if absf(f.x - c.x) < HALF_SHIP:
+			c.turning = 0.01
+			runs += 1
+			score += 2000
+			sound.emit("good")
+			_splash(Vector3(f.x, 0.5, c.z - 5.0), 2.2)
+			_tell("She has to turn away! +2000", 2.2)
+		else:
+			wasted += 1
+			_tell("Wide. Aim ahead of her", 1.8)
 
 
-## How far a target is from the middle of the ring: 1 is at its edge, and less is inside.
-func off_sight(t: Thing, reach: float) -> float:
-	return (Vector2(t.x, t.y) - sight(t.z)).length() / (t.z * reach + t.r + 1.5)
-
+# ---- Your guns
 
 func _can_hit(t: Thing) -> bool:
-	return HP.has(t.kind) and not t.gone and not (t.kind == "core" and not pods.is_empty())
+	return HP.has(t.kind) and not t.gone and t.sinking == 0.0
 
 
-func _track(dt: float) -> void:
-	ready = minf(LOCKS, ready + dt / RELOAD)
-	var taken := 0
-	for t in things:
-		if t.locked:
-			if t.z < 6.0 or off_sight(t, 0.3) > 1.0 or not _can_hit(t):
-				t.locked = false
-				t.aimed = 0.0
-			else:
-				taken += 1
-	var best: Thing
-	for t in things:
-		if not _can_hit(t) or t.z < 6.0:
-			continue
-		var off := off_sight(t, 0.13)
-		if not t.locked and t.z < LOCK_RANGE and t.kind != "seeker":
-			t.aimed = clampf(t.aimed + (dt / 0.22 if off < 1.0 else -dt / 0.5), 0.0, 1.0)
-			if t.aimed >= 1.0 and taken < int(ready):
-				t.locked = true
-				taken += 1
-				sound.emit("order")
-		if t.z < GUN_RANGE and off_sight(t, 0.085) < 1.0 and (best == null or off < off_sight(best, 0.13)):
-			best = t
-	p.cool -= dt
+func _guns(dt: float) -> void:
 	p.muzzle = maxf(0.0, p.muzzle - dt)
-	if p.cool > 0.0:
-		return
-	p.cool = 1.0 / tune.fire
-	p.muzzle = 0.04
-	sound.emit("gun")
-	var aim := sight(100.0)
-	var far := 100.0
-	var going := Vector2.ZERO
-	if best:   # the guns turn a little to help, because a thumb is not precise
-		aim = Vector2(best.x, best.y)
-		far = best.z
-		going = Vector2(best.vx, best.vy)
-	var flight := far / TRACER_SPEED
-	for i in p.gun + 1:
-		var s := Tracer.new()
-		s.x = at.x + (i - p.gun / 2.0) * 1.5
-		s.y = at.y - 0.2
-		s.z = 2.0
-		var land := aim + going * flight + Vector2((i - p.gun / 2.0) * 0.8, 0)
-		s.vx = (land.x - s.x) / flight
-		s.vy = (land.y - s.y) / flight
-		tracers.append(s)
+	p.cool -= dt
+	p.rear_cool -= dt
+	if p.cool <= 0.0:
+		var best: Thing
+		var least := 1.0
+		for t in things:
+			if _can_hit(t) and t.z > 8.0 and t.z < GUN_RANGE:
+				var off := (Vector2(t.x, t.y) - at).length() / (t.z * 0.16 + t.r + 1.5)
+				if off < least:
+					least = off
+					best = t
+		p.cool = 1.0 / tune.fire
+		p.muzzle = 0.05
+		sound.emit("gun")
+		var aim := Vector3(at.x, at.y, 120.0)
+		if best:   # the guns turn a little to help, because a thumb is not precise
+			aim = _lead(best)
+		for i in p.gun + 1:
+			var across := i - p.gun / 2.0
+			_tracer(Vector3(at.x + across * 1.1, at.y - 0.2, 3.0), aim + Vector3(across * 0.7, 0, 0))
+	# The gunner on top covers the sides and rear
+	if p.rear_cool <= 0.0:
+		for t in things:
+			if t.kind == "scout" and _can_hit(t) and t.z > -18.0 and t.z < 55.0 and absf(t.x - at.x) > t.z * 0.2 + 5.0:
+				_tracer(Vector3(at.x, at.y + 0.8, -1.0), _lead(t))
+				p.rear_cool = 0.17
+				break
 
 
-func _launch_missiles() -> void:
-	var sent := 0
-	for t in things:
-		if t.locked and ready >= 1.0:
-			t.locked = false
-			t.aimed = 0.0
-			ready -= 1.0
-			var m := Missile.new()
-			_side = -_side
-			m.side = _side
-			m.x = at.x + _side * 1.4
-			m.y = at.y - 0.4
-			m.z = 1.0
-			m.mark = t
-			missiles.append(m)
-			sent += 1
-	if sent:
-		sound.emit("drop")
-	else:
-		_say(W / 2, height * 0.3, "Loading missiles" if ready < 1.0 else "Hold a target in the ring first", 0.0, 1.0, true)
+func _lead(t: Thing) -> Vector3:
+	var where := Vector3(t.x, t.y + (2.5 if t.kind == "destroyer" else 0.0), t.z)
+	return where + t.vel * (where.length() / TRACER_SPEED)
 
 
-func _step_missiles(dt: float) -> void:
-	for m in missiles:
-		m.age += dt
-		if m.mark.gone:
-			m.gone = true
-			_flash(m.x, m.y, m.z, 0.5)
-			continue
-		# It swings out to the side first, then homes in
-		var left := m.mark.z - m.z
-		var speed := minf(230.0, 60.0 + m.age * 340.0)
-		var t := maxf(0.03, left / speed)
-		var out := maxf(0.0, 0.28 - m.age) * 90.0
-		m.x += ((m.mark.x - m.x) / t * smoothstep(0.1, 0.5, m.age) + m.side * out) * dt
-		m.y += ((m.mark.y - m.y) / t * smoothstep(0.1, 0.5, m.age) + out * 0.35) * dt
-		m.z += speed * dt
-		_bit("trail", m.x, m.y, m.z, 0, 0, -ground_speed, 0.5, 0.55)
-		if m.z >= m.mark.z - 2.0 or m.age > 3.0:
-			m.gone = true
-			_flash(m.mark.x, m.mark.y, m.mark.z, 1.0)
-			_damage(m.mark, MISSILE_DAMAGE)
+func _tracer(from: Vector3, to: Vector3) -> void:
+	var s := Tracer.new()
+	s.at = from
+	s.vel = (to - from).normalized() * TRACER_SPEED
+	tracers.append(s)
 
 
 func _step_tracers(dt: float) -> void:
 	for s in tracers:
-		var before := s.z
-		s.x += s.vx * dt
-		s.y += s.vy * dt
-		s.z += TRACER_SPEED * dt
-		if s.z > 230.0:
+		var before := s.at
+		s.at += s.vel * dt
+		if s.at.z > 200.0 or s.at.z < -40.0 or absf(s.at.x) > 150.0:
 			s.gone = true
-			continue
-		for t in things:
-			if t.z < before - 1.5 or t.z > s.z + 1.5 or t.gone:
-				continue
-			if t.parts:
-				if t.kind == "rock" and clearance(t, Vector2(s.x, s.y)) < 0.0:
+		elif s.at.y < 0.2:
+			s.gone = true
+			_bit("foam", s.at, Vector3(0, 4, -ground_speed), 0.5, 0.25)
+		else:
+			for t in things:
+				if not _can_hit(t):
+					continue
+				var where := Vector3(t.x, t.y, t.z)
+				if Geometry3D.get_closest_point_to_segment(where, before, s.at).distance_to(where) < t.r + 0.4:
 					s.gone = true
-					_bit("spark", s.x, s.y, t.z - 3.0, 0, 0, -ground_speed, 0.7, 0.15)
-					break
-			elif HP.has(t.kind) and Vector2(t.x - s.x, t.y - s.y).length() < t.r + 0.5:
-				s.gone = true
-				_bit("spark", s.x, s.y, t.z - t.r, 0, 0, 0, 0.8, 0.12)
-				if _can_hit(t):
+					_bit("spark", s.at.lerp(where, 0.4), t.vel, 0.9, 0.12)
 					_damage(t, 1)
-				break
+					break
 
 
 func _damage(t: Thing, n: int) -> void:
-	if t.gone or not _can_hit(t):
+	if not _can_hit(t):
 		return
 	t.hp -= n
-	t.flash = 0.07
+	t.hurt = 1.0
 	if t.hp > 0:
 		sound.emit("hit")
 		return
-	t.gone = true
 	score += POINTS[t.kind]
-	_blast(t.x, t.y, t.z, {"wasp": 1.0, "lancer": 1.0, "seeker": 0.6, "turret": 1.3, "relay": 2.0, "pod": 2.6, "core": 5.0}[t.kind])
-	_word(t, "+%d" % POINTS[t.kind])
-	if t.kind == "relay":
-		relays += 1
-	if t.kind in ["relay", "turret"] or t.kind == "lancer" and t.i == 0:
-		if randf() < level.drops and (t.kind != "turret" or t.i % 2 == 0):
-			var c := Thing.new()
-			c.kind = "repair" if p.hp < HEALTH else "crate" if p.gun < MAX_GUN else ""
-			c.x = t.x
-			c.y = maxf(t.y, 8.0)
-			c.z = t.z
-			c.r = 3.4
-			if c.kind and won_for == 0.0:
-				things.append(c)
-	if t.kind == "pod":
-		pods.erase(t)
-		_until = maxf(_until, 1.2)
-		if pods.is_empty():
-			_say(W / 2, height * 0.3, "Its core is open!", 0.0, 1.8, true)
-	if t == boss:
-		slab = -1
-		won_for = 0.01
-		bolts.clear()
-		for other in things:
-			if other.kind in ["wasp", "lancer", "seeker"]:
-				other.gone = true
-				_blast(other.x, other.y, other.z, 0.8)
+	t.sinking = 0.01
+	var here := Vector3(t.x, t.y, t.z)
+	_blast(here, 1.0 if t.kind == "scout" else 2.2)
+	_bit("text", here + Vector3.UP * 3.0, Vector3(0, 4, 0), 1.0, 0.9).text = "+%d" % POINTS[t.kind]
+	if t.kind == "destroyer" and randf() < level.drops:
+		var c := _new("repair" if p.hp < HEALTH else "crate", t.x, 11.0, t.z + 25.0)
+		c.r = 4.0
 
 
-# ---- The radar
-
-func _watch(dt: float) -> void:
-	if time < mission.radar_from:
-		return
-	if at.y > RIM + 1.0:
-		if seen == 0.0:
-			sound.emit("warn")
-		seen += dt / SEEN_TIME * level.pace
-	else:
-		seen = maxf(0.0, seen - dt / 1.2)
-	if seen >= 1.0:
-		seen = 0.35
-		sound.emit("warn")
-		var t := _new("seeker", randf_range(-14, 14), TOP, 170.0)
-		t.x0 = t.x
-
-
-# ---- Rocks, enemies and pickups
+# ---- Enemies and pickups
 
 func _new(kind: String, x: float, y: float, z: float) -> Thing:
 	var t := Thing.new()
 	t.kind = kind
 	t.x = x
 	t.y = y
-	t.x0 = x
-	t.y0 = y
 	t.z = z
 	t.r = SIZE.get(kind, 0.0)
 	t.hp = maxi(1, _toughen(kind, HP.get(kind, 1)))
-	if kind in ["wasp", "lancer"]:
+	if kind == "scout":
 		t.hp = maxi(1, roundi(t.hp * tune.tough))
 	things.append(t)
 	return t
 
 
+## The mission file says where things are across a flat screen that is 360 wide. This spreads it over the sea.
+func _across(x: float) -> float:
+	return (x - 180.0) / 180.0 * 22.0
+
+
 func _appear(w: Dictionary, i: int) -> void:
-	var half := course(dist + AHEAD).x
 	match w.type:
-		"arch":   # x and y are the middle of the hole, and r is half its width
-			var t := _new("rock", w.x, w.y, AHEAD)
-			var r: float = w.r + 3.6
-			var line: Array[Vector2] = [Vector2(w.x - r, -3.0)]
-			for k in 9:
-				var a := PI - PI * k / 8.0
-				line.append(Vector2(w.x + cos(a) * r, w.y + sin(a) * r))
-			line.append(Vector2(w.x + r, -3.0))
-			for k in line.size() - 1:
-				t.parts.append([line[k], line[k + 1], 3.6])
-			# the shoulders that join it to the walls
-			for side: float in [-1.0, 1.0]:
-				t.parts.append([Vector2(w.x + side * r, w.y + 1.0), Vector2(side * (half + 6.0), w.y + r * 0.5), 3.4])
-		"pillar":
-			var t := _new("rock", w.x, 0.0, AHEAD)
-			t.parts = [[Vector2(w.x, -4.0), Vector2(w.x + w.get("lean", 0.0), w.get("top", RIM + 4.0)), w.get("r", 3.0)]]
-		"bridge":   # a fallen slab from wall to wall
-			var t := _new("rock", 0.0, w.y, AHEAD)
-			t.parts = [[Vector2(-half - 6.0, w.y + w.get("lean", 0.0)), Vector2(half + 6.0, w.y - w.get("lean", 0.0)), w.get("r", 2.8)]]
-		"fin":   # a wall of rock that closes off one side
-			var t := _new("rock", w.side * half, 0.0, AHEAD)
-			var x: float = w.side * half
-			var reach: float = w.reach
-			for k in 5:
-				var y := -2.0 + k * 10.0
-				t.parts.append([Vector2(x + w.side * 6.0, y), Vector2(x - w.side * (reach - 4.0) + w.side * absf(k - 1.5) * 1.2, y + 1.0), 5.4])
-		"laser":
-			var t := _new("laser", 0.0, w.y, AHEAD)
-			t.move = w.get("move", 0.0)
-			t.parts = [[Vector2(-half - 3.0, w.y), Vector2(half + 3.0, w.y), 0.55]]
-		"wasp":
-			var t := _new("wasp", w.get("x", 0.0), w.get("y", 20.0), 270.0)
-			t.i = i
-			t.behind = w.get("from", "") == "behind"
-			if t.behind:
-				t.z = -22.0
-				t.x = (half - 5.0) * (1.0 if i % 2 else -1.0)
-				t.y = at.y + 5.0 + i * 2.0
-			t.cool = 1.6 + i * 0.7
-		"lancer":
-			var t := _new("lancer", w.get("x", 0.0) + (i - (w.get("n", 1) - 1) / 2.0) * 9.0, w.get("y", 22.0), 280.0)
-			t.i = i
-			t.cool = 0.4 + i * 0.9
-		"turret", "relay":
-			var t := _new(w.type, w.x, w.get("y", 0.0) + (3.0 if w.type == "turret" else 7.0), AHEAD)
-			t.still = true
-			t.i = next_wave
-			t.cool = 1.0
-		"boss":
-			boss = _new("core", 0.0, 24.0, 330.0)
-			boss.hp = roundi(boss.hp * tune.tough)
-			for side: Vector2 in [Vector2(-10.5, -1), Vector2(10.5, -1), Vector2(0, 9.5)]:
-				var t := _new("pod", side.x, side.y, 330.0)
-				t.x0 = side.x
-				t.y0 = side.y
-				t.hp = roundi(t.hp * tune.tough)
-				pods.append(t)
-			_until = 5.0
-			_turn = 0
+		"destroyer":
+			var t := _new("destroyer", _across(w.x) + i * 14.0, 0.0, 720.0)
+			t.cool = 1.5
+		"carrier":
+			flat_top = _new("carrier", 0.0, 0.0, SIGHTED)
+			flat_top.way = 1.0 if runs % 2 == 0 else -1.0
+			flat_top.x = _across(w.x) - flat_top.way * SHIP_SPEED * 10.0
+			flat_top.cool = 2.0
+			_tell("Carrier ahead", 2.0)
+		"scout":
+			_send_zero(w, i)
 
 
-## How far a spot is from touching a rock or a laser. Below 0 is inside it.
-func clearance(t: Thing, spot: Vector2) -> float:
-	var least := INF
-	for part: Array in t.parts:
-		var a: Vector2 = part[0]
-		var b: Vector2 = part[1]
-		if t.move:
-			a.y += t.y - t.y0
-			b.y += t.y - t.y0
-		least = minf(least, Geometry2D.get_closest_point_to_segment(spot, a, b).distance_to(spot) - part[2])
-	return least
+## Each enemy plane flies one smooth curve past you. The points are across, up and ahead.
+func _send_zero(w: Dictionary, i: int) -> void:
+	var c := clampf(at.x * 0.6, -14.0, 14.0)
+	var points: Array[Vector3] = []
+	var lasts := 7.0
+	match w.get("move", "vee"):
+		"vee":      # head on in formation, then up and over you
+			var side := (1.0 if i % 2 else -1.0) * ceilf(i / 2.0)
+			var o := Vector3(side * 8.0, absf(side) * 1.6, absf(side) * 13.0)
+			points = [Vector3(c * 0.5, 44, 440) + o, Vector3(c, 21, 250) + o, Vector3(c, 13, 130) + o, Vector3(c + side * 5.0, 17, 62) + o, Vector3(c + side * 12.0, 34, 8) + o, Vector3(c + side * 16.0, 58, -40) + o]
+			lasts = 8.0
+		"dive":     # down from high up, one after another
+			var s := 1.0 if i % 2 else -1.0
+			points = [Vector3(c + s * 34, 92, 300), Vector3(c + s * 24, 58, 210), Vector3(c + s * 8, 22, 120), Vector3(c + s * 3, 14, 62), Vector3(c + s * 12, 22, 14), Vector3(c + s * 22, 38, -34)]
+			lasts = 5.8
+		"swoop":    # a line of them weaving from side to side
+			points = [Vector3(c - 30, 34, 380), Vector3(c + 16, 24, 250), Vector3(c - 13, 15, 150), Vector3(c + 9, 13, 78), Vector3(c + 20, 24, 22), Vector3(c + 34, 42, -34)]
+			lasts = 7.4
+		"flankL", "flankR":   # from behind and past your wing, then a turn back across your nose
+			var s := 1.0 if w.move == "flankR" else -1.0
+			points = [Vector3(at.x + s * 34, 24, -40), Vector3(at.x + s * 21, 17, 6), Vector3(at.x + s * 17, 15, 48), Vector3(at.x + s * 6, 15, 82), Vector3(at.x - s * 16, 20, 88), Vector3(at.x - s * 54, 34, 84), Vector3(at.x - s * 110, 52, 80)]
+			lasts = 7.0
+		"crossL", "crossR":   # across in front of you
+			var s := 1.0 if w.move == "crossR" else -1.0
+			points = [Vector3(-s * 130, 40, 190), Vector3(-s * 58, 24, 126), Vector3(-s * 14, 15 + i % 2 * 5, 92), Vector3(s * 24, 17 + i % 2 * 5, 82), Vector3(s * 72, 30, 88), Vector3(s * 140, 52, 110)]
+			lasts = 6.4
+	var t := _new("scout", points[0].x, points[0].y, points[0].z)
+	t.i = i
+	t.lasts = lasts
+	t.cool = randf_range(1.6, 2.6)
+	t.path = Curve3D.new()
+	t.path.bake_interval = 2.0
+	for k in points.size():
+		var way := (points[mini(k + 1, points.size() - 1)] - points[maxi(k - 1, 0)]) / 6.0
+		t.path.add_point(points[k], -way, way)
 
 
 func _step_thing(t: Thing, dt: float) -> void:
 	t.age += dt
-	t.flash = maxf(0.0, t.flash - dt)
-	var before := Vector3(t.x, t.y, t.z)
+	t.hurt = maxf(0.0, t.hurt - dt * 5.0)
+	var before := t.z
 	match t.kind:
-		"rock", "laser", "crate", "repair", "turret", "relay":
-			t.z -= ground_speed * (0.62 if t.kind in ["crate", "repair"] else 1.0) * dt
-			if t.move:
-				t.y = t.y0 + sin(t.age * 1.5) * t.move
-		"wasp":
-			_fly_wasp(t, dt)
-		"lancer":
-			_fly_lancer(t, dt)
-		"seeker":
-			t.z -= 82.0 * dt
-			var turn := 15.0 * dt * (1.0 if at.y > RIM - 6.0 else 0.35)   # it loses you below the rim
-			t.x = move_toward(t.x, at.x, turn)
-			t.y = move_toward(t.y, at.y, turn)
-			_bit("trail", t.x, t.y, t.z + 2.0, 0, 0, -20.0, 0.8, 0.9)
-	if t.kind in ["core", "pod"]:
-		return   # _step_boss moves these
-	if t.kind in ["wasp", "lancer"]:
-		t.vx = (t.x - before.x) / dt
-		t.vy = (t.y - before.y) / dt
-	if t.kind == "turret" and t.z < 235.0 and t.z > 38.0:
-		_try_fire(t, dt, 1.7, "canyon_gun")
-	_meet(t, before.z)
-	if t.z < -34.0 or t.age > 40.0:
+		"scout":
+			_fly_zero(t, dt)
+		"destroyer":
+			t.vel = Vector3(0, 0, -ground_speed - 3.0)
+			t.z += t.vel.z * dt
+			if t.sinking > 0.0:
+				t.sinking += dt
+				t.y -= 1.6 * dt
+				if _tick(t, dt, 9.0):
+					_bit("smoke", Vector3(t.x, 4.0, t.z + randf_range(-6, 6)), Vector3(0, 7, -ground_speed), randf_range(1.6, 2.8), 1.0)
+			else:
+				_ship_fires(t, dt, 1.7, 420.0)
+			_ram(t, before)
+		"carrier":
+			_step_carrier_ship(t, dt)
+			_ram(t, before)
+		"crate", "repair":
+			t.vel = Vector3(0, 0, -34.0)
+			t.z -= 34.0 * dt
+			if before > 0.0 and t.z <= 0.0 and dead_for == 0.0 and Vector2(t.x, t.y).distance_to(at) < t.r + PLANE:
+				t.gone = true
+				sound.emit("good")
+				if t.kind == "crate":
+					p.gun = mini(MAX_GUN, p.gun + 1)
+				else:
+					p.hp = mini(HEALTH, p.hp + 1)
+				_tell("Wider fire" if t.kind == "crate" else "Repaired")
+	if t.z < -45.0:
 		t.gone = true
 
 
-## What happens as something reaches the plane
-func _meet(t: Thing, before: float) -> void:
-	if dead_for > 0.0 or won_for > 0.0:
-		return
-	if t.parts:
-		var deep := 2.6 if t.kind == "rock" else 0.6
-		if t.z < deep and before > -deep:
-			var room := clearance(t, at) - PLANE
-			if room < 0.0:
-				if p.safe <= 0.0:
-					_flash(at.x, at.y, 1.0, 1.2)
-				_hurt("cliff" if t.kind == "rock" else "laser")
-				t.near = true   # no bonus for this one
-			elif t.z < 0.0 and not t.passed:
-				t.passed = true
-				if room < 1.8 and not t.near:
-					score += 50
-					sound.emit("good")
-					_say(W / 2, height * 0.3, "Close one! +50", 0.0, 0.9, true)
-		return
-	if t.z > 1.5 or before < -1.5 or t.behind and t.age < 3.0:
-		return
-	var gap := (Vector2(t.x, t.y) - at).length()
-	if t.kind in ["crate", "repair"]:
-		if gap < t.r + PLANE:
+## True about this many times a second, no matter how long the steps are
+func _tick(t: Thing, dt: float, times: float) -> bool:
+	return int(t.age * times) != int((t.age - dt) * times)
+
+
+func _fly_zero(t: Thing, dt: float) -> void:
+	var here := Vector3(t.x, t.y, t.z)
+	if t.sinking > 0.0:   # shot down: it falls into the sea, trailing smoke
+		t.sinking += dt
+		t.vel.y -= 26.0 * dt
+		t.vel.z += (-ground_speed * 0.7 - t.vel.z) * dt
+		here += t.vel * dt
+		t.bank += 3.0 * dt * (1.0 if t.i % 2 else -1.0)
+		if _tick(t, dt, 26.0):
+			_bit("fire" if randf() < 0.4 else "smoke", here, Vector3(0, 2, -ground_speed * 0.8), randf_range(0.7, 1.3), 0.7)
+		if here.y < 0.0:
 			t.gone = true
-			sound.emit("good")
-			if t.kind == "crate":
-				p.gun = mini(MAX_GUN, p.gun + 1)
-			else:
-				p.hp = mini(HEALTH, p.hp + 1)
-			_say(W / 2, height * 0.3, "Wider fire" if t.kind == "crate" else "Repaired", 0.0, 1.0, true)
-	elif gap < t.r * 0.7 + PLANE:
-		_hurt({"seeker": "seeker", "lancer": "lancer"}.get(t.kind, "ram"))
-		if not t.still:
-			t.gone = true
-			_blast(t.x, t.y, 2.0, 0.8)
-
-
-func _fly_wasp(t: Thing, dt: float) -> void:
-	var half := course(dist).x - 5.0
-	var hold := 42.0 + (t.i % 3) * 9.0
-	if t.age > 9.0:   # it gives up and climbs away
-		t.y += 26.0 * dt * minf(1.0, t.age - 9.0)
-		t.z += 50.0 * dt
-		if t.y > TOP + 20.0:
-			t.gone = true
-		return
-	t.z = move_toward(t.z, hold, (absf(t.z - hold) * 1.5 + 6.0) * dt)
-	var here := Vector2(clampf(t.x0 + sin(t.age * 1.15 + t.i * 1.7) * 9.0, -half, half), clampf(t.y0 + cos(t.age * 0.9 + t.i * 2.1) * 6.0, 5.0, RIM - 2.0))
-	var way := Vector2(t.x, t.y).lerp(here, minf(1.0, dt * 2.4))
-	t.x = way.x
-	t.y = way.y
-	if absf(t.z - hold) < 25.0:
-		_try_fire(t, dt, 2.5, "wasp")
-
-
-## It picks a line, shows it, then charges down it.
-func _fly_lancer(t: Thing, dt: float) -> void:
-	if t.charge < 1.1:
-		t.z = move_toward(t.z, 90.0, (absf(t.z - 90.0) * 2.0 + 8.0) * dt)
-		t.x = t.x0 + sin(t.age * 1.6 + t.i) * 4.0
-		t.y = t.y0 + cos(t.age * 1.3 + t.i) * 3.0
-		if absf(t.z - 90.0) > 3.0:
-			return
-		t.cool -= dt
-		if t.cool > 0.0:
-			return
-		if t.charge == 0.0:
-			sound.emit("warn")
-		t.charge += dt * level.pace
-		if t.charge < 0.75 or t.aimed == -1.0:
-			t.x0 = at.x   # while the line is thin it still follows you
-			t.y0 = at.y
-		t.x = lerpf(t.x, t.x0, 0.05)
+			_splash(here, 1.4)
 	else:
-		t.z -= 135.0 * dt
-		var k := clampf(1.0 - t.z / 90.0, 0.0, 1.0)
-		t.x = lerpf(t.x, t.x0, k * 0.25)
-		t.y = lerpf(t.y, t.y0, k * 0.25)
-		_bit("fire", t.x, t.y, t.z + 3.0, 0, 0, 30.0, 0.7, 0.25)
+		var part := t.age / t.lasts
+		if part >= 1.0:
+			t.gone = true
+			return
+		var on := t.path.sample_baked(part * t.path.get_baked_length(), true)
+		var new := (on - here) / dt if dt > 0.0 else t.vel
+		# It leans into its turns. This follows the curve slowly, so that it never snaps over
+		var lean := clampf((new.x - t.vel.x) / maxf(dt, 0.001) / 60.0, -1.1, 1.1) if t.age > dt * 2.0 else 0.0
+		t.bank += (lean - t.bank) * (1.0 - exp(-3.5 * dt))
+		t.vel = new
+		here = on
+		t.cool -= dt * mission.pace * level.pace
+		if t.cool <= 0.0 and t.z > 45.0 and t.z < 230.0:
+			t.cool = 2.0 * randf_range(0.9, 1.2)
+			_bolt(here, _spot_near(), "scout")
+	t.x = here.x
+	t.y = here.y
+	t.z = here.z
+	if t.sinking == 0.0 and dead_for == 0.0 and won_for == 0.0 and here.distance_to(Vector3(at.x, at.y, 0)) < 2.6:
+		_hurt("ram")
+		_damage(t, 99)
 
 
-func _try_fire(t: Thing, dt: float, every: float, by: String) -> void:
+## Where gunners aim. During a torpedo run many shots go wide, because the plane can't dodge.
+func _spot_near() -> Vector2:
+	if p.steady > 0.05 and randf() < 0.65:
+		return at + Vector2.from_angle(randf() * TAU) * randf_range(3.0, 5.0)
+	return at
+
+
+func _ship_fires(t: Thing, dt: float, every: float, far: float) -> void:
+	if dead_for > 0.0 or won_for > 0.0 or t.z > far or t.z < 60.0:
+		return
 	t.cool -= dt * mission.pace * level.pace
-	if t.cool > 0.0 or dead_for > 0.0 or won_for > 0.0:
+	if t.cool > 0.0:
 		return
 	t.cool = every * randf_range(0.85, 1.15)
-	_bolt(Vector3(t.x, t.y, t.z - t.r), at, by)
+	t.i += 1
+	if t.i % 2 == 0:   # the big guns fire at the sea in front of you
+		var s := Spout.new()
+		s.x = at.x + vel.x * 0.8
+		if p.steady > 0.0 or action:
+			s.x = at.x + (6.5 if randf() < 0.5 else -6.5)
+		s.z = ground_speed * 1.75
+		spouts.append(s)
+	else:
+		_bolt(Vector3(t.x + randf_range(-0.6, 0.6) * HULLS[t.kind].x, 6.0, t.z - 4.0), _spot_near(), t.kind)
 
 
-## Fire at a spot beside the plane. Slower after being shot down, as in the other missions.
-func _bolt(from: Vector3, spot: Vector2, by: String, speed := BOLT_SPEED) -> void:
+func _step_carrier_ship(t: Thing, dt: float) -> void:
+	if t.turning > 0.0:
+		t.turning += dt
+		var k := minf(1.0, t.turning / 2.0)
+		t.vel = Vector3(t.way * (SHIP_SPEED + 9.0 * k), 0, -ground_speed + 14.0 * k)
+	else:
+		t.vel = Vector3(t.way * SHIP_SPEED, 0, -ground_speed)
+		_ship_fires(t, dt, 1.25, 640.0)
+	t.x += t.vel.x * dt
+	t.z += t.vel.z * dt
+	if t.z < -30.0:
+		t.gone = true
+		if t == flat_top:
+			flat_top = null
+			if t.turning == 0.0 and won_for == 0.0:   # she got past, so there is another try
+				flat_top = _new("carrier", 0.0, 0.0, SIGHTED)
+				flat_top.way = -t.way
+				flat_top.x = clampf(at.x, -12.0, 12.0) - flat_top.way * SHIP_SPEED * 10.0
+				flat_top.cool = 2.0
+				_tell("Come around and line up again", 2.2)
+
+
+## Flying into a ship
+func _ram(t: Thing, before: float) -> void:
+	var hull: Vector3 = HULLS[t.kind]
+	if t.passed or dead_for > 0.0 or won_for > 0.0 or t.z > hull.y or before < -hull.y:
+		return
+	var half := hull.x * (0.5 if t.turning > 1.0 else 1.0)
+	if absf(at.x - t.x) < half + 0.8 and at.y < hull.z + t.y + 0.5:
+		t.passed = true
+		_hurt("ship")
+		at.y = maxf(at.y, 6.0)
+		vel.y = maxf(vel.y, 14.0)   # it bounces up, clear of the deck
+
+
+## Whether a ship is close ahead and the plane is too low to clear it
+func must_climb() -> bool:
+	for t in things:
+		if t.kind in HULLS and t.sinking < 1.0 and t.z > 0.0 and t.z < ground_speed * 2.1:
+			if absf(at.x - t.x - t.vel.x * t.z / ground_speed) < HULLS[t.kind].x * (0.5 if t.turning > 1.0 else 1.0) + 1.5 and at.y < HULLS[t.kind].z + 1.5:
+				return true
+	return false
+
+
+func _bolt(from: Vector3, spot: Vector2, by: String) -> void:
 	var b := Bolt.new()
 	b.by = by
-	b.x = from.x
-	b.y = from.y
-	b.z = from.z
-	b.vz = speed * tune.shots * mission.bullet_speed * (1.0 - 0.1 * mini(2, tries))
-	var time_left := from.z / b.vz
-	b.vx = (spot.x - from.x) / time_left
-	b.vy = (spot.y - from.y) / time_left
+	b.at = from
+	var speed: float = BOLT_SPEED * tune.shots * mission.bullet_speed * (1.0 - 0.1 * mini(2, tries)) + ground_speed * 0.35
+	b.vel = (Vector3(spot.x, spot.y, 0) - from) / (from.z / speed)
 	bolts.append(b)
 
 
 func _step_bolts(dt: float) -> void:
 	for b in bolts:
-		var before := b.z
-		b.x += b.vx * dt
-		b.y += b.vy * dt
-		b.z -= b.vz * dt
-		if b.z < -20.0:
+		var before := b.at
+		b.at += b.vel * dt
+		if b.at.z < -25.0 or b.at.y < 0.0:
 			b.gone = true
-		elif before > 0.0 and b.z <= 0.0 and dead_for == 0.0 and Vector2((b.x - at.x) * 0.8, b.y - at.y).length() < PLANE + 0.35:
-			b.gone = true
-			_hurt(b.by)
-		else:
-			for t in things:   # rock stops bullets, so an arch is also cover
-				if t.kind == "rock" and before > t.z and b.z <= t.z and t.z > 0.0 and clearance(t, Vector2(b.x, b.y)) < 0.0:
-					b.gone = true
-					_bit("spark", b.x, b.y, t.z, 0, 0, -ground_speed, 1.0, 0.2)
-					break
+		elif before.z > 0.0 and b.at.z <= 0.0 and dead_for == 0.0:
+			var cross := before.lerp(b.at, before.z / (before.z - b.at.z))
+			if Vector2((cross.x - at.x) * 0.75, cross.y - at.y).length() < PLANE + 0.3:
+				b.gone = true
+				_hurt(b.by)
 
 
-# ---- The machine at the end of the canyon
-
-func _step_boss(dt: float) -> void:
-	if won_for > 0.0:   # it falls away, burning
-		boss.y -= 9.0 * won_for * dt
-		boss.z += 12.0 * dt
-		if boss.y > 0.0 and randf() < 0.3 and won_for < 3.0:
-			_blast(boss.x + randf_range(-10, 10), boss.y + randf_range(-5, 7), boss.z - 4.0, randf_range(0.8, 2.2))
-		return
-	var hurry := 1.0 if pods else 1.35
-	boss.z = move_toward(boss.z, 82.0, (absf(boss.z - 82.0) * 1.1 + 3.0) * dt)
-	var old := Vector2(boss.x, boss.y)
-	boss.x = sin(boss.age * 0.5 * hurry) * 11.0
-	boss.y = 21.0 + sin(boss.age * 0.83 * hurry) * 5.0
-	boss.vx = (boss.x - old.x) / dt
-	boss.vy = (boss.y - old.y) / dt
-	for t in pods:
-		t.x = boss.x + t.x0
-		t.y = boss.y + t.y0
-		t.z = boss.z - 1.0
-		t.vx = boss.vx
-		t.vy = boss.vy
-	if dead_for > 0.0:
-		return
-	if slab >= 0:
-		slab_time += dt * level.pace
-		if slab_time > 1.7 and slab_time < 2.9 and at.y + PLANE > SLABS[slab][0] and at.y - PLANE < SLABS[slab][1]:
-			_hurt("slab")
-		if slab_time > 3.0:
-			slab = -1
-		return
-	_until -= dt * level.pace * mission.pace * hurry
-	if _until > 0.0:
-		return
-	var from := Vector3(boss.x, boss.y, boss.z - 5.0)
-	match _turn % 5:
-		0:   # a flower of bullets around you, with room between the petals
-			for k in 9:
-				var a := TAU * k / 8.0
-				_bolt(from, at + (Vector2(cos(a), sin(a)) * 5.4 if k < 8 else Vector2.ZERO), "guard", 62.0)
-			_until = 2.2
-		1, 4:   # a flat line: go over or under it
-			for k in 9:
-				_bolt(from, Vector2(at.x + (k - 4) * 2.7, at.y), "guard", 62.0)
-			_until = 1.9
-		2:   # it fills the low or the high half of the canyon
-			slab = 1 if at.y > SLABS[0][1] else 0
-			slab_time = 0.0
-			sound.emit("warn")
-			_until = 1.6
-		3:   # an upright line: slide left or right
-			for k in 9:
-				_bolt(from, Vector2(at.x, at.y + (k - 4) * 2.7), "guard", 62.0)
-			if pods.size() < 3 and things.filter(func(t: Thing) -> bool: return t.kind == "wasp").is_empty():
-				for k in 1 + int(level.more * 4.0):
-					_appear({"type": "wasp", "x": 0.0, "y": 18.0, "from": "behind"}, k)
-			_until = 2.2
-	_turn += 1
+func _step_spouts(dt: float) -> void:
+	for s in spouts:
+		var before := s.z
+		s.age += dt
+		s.z -= ground_speed * dt
+		if s.age >= Spout.WARN and s.age - dt < Spout.WARN:
+			sound.emit("boom")
+		if s.z < -30.0 or s.age > Spout.LASTS:
+			s.gone = true
+		elif before > 0.0 and s.z <= 0.0 and s.age > Spout.WARN and absf(s.x - at.x) < 2.3 and at.y < 14.0:
+			_hurt("spout")
 
 
 # ---- Damage and effects
 
 func _hurt(by: String) -> void:
-	var before := hits
 	super(by)
+	freeze = 0.0    # stopping for a moment looks like a stutter from this close
+	shake = minf(shake, 3.0)
 	fx = fx.filter(func(e: Fx) -> bool: return e.kind == "text")   # the flat effects belong to the other missions
-	if hits > before:
-		_flash(at.x, at.y, 1.0, 1.0)
-		if dead_for > 0.0:
-			_blast(at.x, at.y, 0.0, 0.9)
-			sound.emit("bigboom")
+	if dead_for > 0.0:
+		_blast(Vector3(at.x, at.y, 2.0), 0.9)
 
 
-func _bit(kind: String, x: float, y: float, z: float, vx: float, vy: float, vz: float, r: float, life: float) -> Bit:
+func _bit(kind: String, where: Vector3, going: Vector3, r: float, life: float) -> Bit:
 	var b := Bit.new()
 	b.kind = kind
-	b.x = x
-	b.y = y
-	b.z = z
-	b.vx = vx
-	b.vy = vy
-	b.vz = vz
+	b.at = where
+	b.vel = going
 	b.r = r
 	b.life = life
 	bits.append(b)
 	return b
 
 
-func _word(t: Thing, text: String) -> void:
-	_bit("text", t.x, t.y + t.r, t.z, 0, 4.0, -10.0, 1.0, 0.9).text = text
+func _splash(where: Vector3, size: float) -> void:
+	for i in ceili(6.0 * size):
+		_bit("foam", where + Vector3(randf_range(-1, 1) * size, 0.2, 0), Vector3(randf_range(-4, 4), randf_range(6, 13), 0) * size + Vector3(0, 0, -ground_speed), randf_range(0.6, 1.2) * size, randf_range(0.4, 0.8))
 
 
-func _flash(x: float, y: float, z: float, size: float) -> void:
-	_bit("flash", x, y, z, 0, 0, 0, 2.2 * size, 0.12)
-	for i in 6:
-		var a := randf() * TAU
-		_bit("spark", x, y, z, cos(a) * 22.0 * size, sin(a) * 22.0 * size, -10.0, 0.35 * size, 0.3)
-
-
-func _blast(x: float, y: float, z: float, size: float) -> void:
+func _blast(where: Vector3, size: float) -> void:
 	sound.emit("bigboom" if size > 1.4 else "boom")
-	if not calm and z < 60.0:
-		shake = maxf(shake, 3.0 * size)
-	_bit("flash", x, y, z, 0, 0, -20.0, 5.0 * size, 0.14)
-	_bit("ring", x, y, z, 0, 0, -20.0, 7.0 * size, 0.35)
-	for i in ceili(9.0 * size):
+	_bit("flash", where, Vector3(0, 0, -20), 3.6 * size, 0.14)
+	for i in ceili(8.0 * size):
 		var way := Vector3(randfn(0, 1), randfn(0, 1), randfn(0, 0.6)) * 6.0 * size
-		_bit("smoke" if i % 3 == 0 else "fire", x, y, z, way.x, way.y + 2.0, way.z - 24.0, randf_range(1.0, 2.3) * size, randf_range(0.4, 0.95))
+		_bit("smoke" if i % 3 == 0 else "fire", where, way + Vector3(0, 2, -24), randf_range(1.0, 2.1) * size, randf_range(0.4, 0.9))

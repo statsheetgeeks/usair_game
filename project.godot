@@ -16,7 +16,7 @@ general/ios/enabled=false
 
 config/name="US Air"
 config/description="A vertical scrolling plane shooter through a century of air combat."
-config/version="0.20"
+config/version="0.21"
 run/main_scene="res://scenes/main.tscn"
 config/quit_on_go_back=false
 config/features=PackedStringArray("4.8", "GL Compatibility")

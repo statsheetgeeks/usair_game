@@ -9,7 +9,7 @@ func _initialize() -> void:
 		var line := "%s:" % level.name
 		for go in 2:
 			seed(go)
-			var s := DeepSim.new(load("res://missions/41_canyon_run.gd").new())
+			var s := DeepSim.new(load("res://missions/41_midway_3d.gd").new())
 			s.level = level
 			s.start_over()
 			var ended := [""]
@@ -31,6 +31,6 @@ func _initialize() -> void:
 					ended[0] = ""
 					downs.append(int(s.time))
 					s.retry()
-			line += "\n  %s in %ds, %d hits, down at %s, relays %s, score %d, %s" % [ended[0], ticks / 60, s.hits, downs, s.progress(), s.score, why]
+			line += "\n  %s in %ds, %d hits, down at %s, runs %s, score %d, %s" % [ended[0], ticks / 60, s.hits, downs, s.progress(), s.score, why]
 		print(line)
 	quit()

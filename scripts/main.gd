@@ -44,7 +44,7 @@ const MISSIONS := [
 	"res://missions/39_dark_side.gd",
 	"res://missions/40_one_team.gd",
 	# Trials stand outside the story and stay at the end of this list
-	"res://missions/41_canyon_run.gd",
+	"res://missions/41_midway_3d.gd",
 ]
 const CLOSING_AFTER := "res://missions/11_leyte.gd"
 const CHAPTERS := ["Chapter 1\nWorld War I, 1918", "Chapter 2\nWorld War II, 1941 to 1942", "Chapter 3\nWorld War II, 1943 to 1945",
@@ -90,6 +90,8 @@ var _ad_due := false             ## an ad plays before the next mission
 var _busy := false               ## an ad is on the screen
 var _space := false              ## the space bar is held
 var _just_opened := -1           ## the difficulty the last win unlocked, or -1
+var _pace := 1.0 / 60.0          ## the usual time between two pictures lately
+var _owed := 0.0                 ## how far the game is behind or ahead of the clock
 var _finger := -1                ## the finger flying the plane
 var _action_finger := -1         ## the finger on the extra button
 var _taps := {}                  ## where and when each finger touched down
@@ -238,10 +240,31 @@ func _show_lives() -> void:
 		screens.show_ads(ads.note, ads.ready_for("break"), ads.ready_for("reward"))
 
 
+## Missions with depth take one step for every picture on the screen, just before it is drawn. With steps at a
+## fixed 60 a second, the plane and the camera fall out of step on phones that show 90 or 120 pictures.
+func _process(dt: float) -> void:
+	if state != State.PLAY or not sim is DeepSim:
+		return
+	# The times between pictures wobble, though a phone shows them at an even beat. So each step is close to
+	# the usual time, and what that leaves over is made up a little at a time. After a long stop, such as a
+	# phone call, the game goes on from where it was instead of jumping ahead.
+	dt = clampf(dt, 0.002, 0.05)
+	_pace = lerpf(_pace, dt, 0.1)
+	_owed = clampf(_owed + dt - _pace, -0.03, 0.03)
+	var left := _pace + _owed * 0.08
+	_owed -= _owed * 0.08
+	sim.steer = _keys()
+	while left > 0.0001 and state == State.PLAY:
+		var now := minf(left, 1.0 / 30.0)
+		sim.step(now)
+		left -= now
+	screens.update_hud(sim)
+
+
 func _physics_process(_dt: float) -> void:
 	if state in [State.TITLE, State.PROGRESS, State.BRIEF, State.LOST]:
 		_show_lives()
-	if state == State.PLAY:
+	if state == State.PLAY and not sim is DeepSim:
 		sim.steer = _keys()
 		if _space and (sim.mission.turrets or sim is OpenSim):
 			_aim_nearest()
@@ -252,7 +275,7 @@ func _physics_process(_dt: float) -> void:
 		if sim.mission.grid:
 			var goal := sim.called()
 			screens.name_action("RELEASE" if goal and goal.known >= 1.0 else "CONFIRM")
-	elif state == State.BRIEF:
+	elif state == State.BRIEF and not sim is DeepSim:
 		# The plane idles over the fields behind the page
 		var t := Time.get_ticks_msec() / 1500.0
 		sim.p.safe = 0.0
@@ -275,6 +298,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag:
 		if state == State.PLAY and sim is OpenSim:
 			_push_thumb(event.index, event.position)
+		elif state == State.PLAY and sim is DeepSim:
+			if event.index == _finger:
+				_steer_deep(event.position)
 		elif event.index == _finger and state == State.PLAY:
 			sim.drag(event.relative)
 		elif event.index == _action_finger and state == State.PLAY and sim.mission.turrets:
@@ -303,6 +329,11 @@ func _touch(finger: int, at: Vector2) -> void:
 		screens.press_action(true)
 		if sim.mission.turrets:
 			_push_stick(at)
+		return
+	if sim is DeepSim:
+		if _finger == -1:
+			_finger = finger
+			deep.thumb = [at, at]
 		return
 	_taps[finger] = [at, Time.get_ticks_msec()]
 	if _finger == -1:
@@ -343,7 +374,22 @@ func _push_thumb(finger: int, at: Vector2) -> void:
 		sim.stick = way
 
 
+## The plane keeps going the way the thumb is from where it came down, until it lifts or comes back.
+func _steer_deep(at: Vector2) -> void:
+	var reach: float = deep.hud.THUMB
+	var from: Vector2 = deep.thumb[0]
+	var way := (at - from) / reach
+	if way.length() > 1.0:   # the stick follows a thumb that slides too far, so that turning back is quick
+		from = at - way.normalized() * reach
+		way = way.normalized()
+	deep.thumb = [from, at]
+	sim.stick = way * smoothstep(0.08, 0.3, way.length())
+
+
 func _release(finger: int, at: Vector2) -> void:
+	if sim is DeepSim and finger == _finger:
+		sim.stick = Vector2.ZERO
+		deep.thumb = []
 	if sim is OpenSim:
 		if finger == _finger:
 			_finger = -1
@@ -446,7 +492,10 @@ func _show(s: State) -> void:
 	view.title = s in [State.TITLE, State.MISSIONS, State.PROGRESS, State.BRIEF]
 	var flying := s in [State.PLAY, State.PAUSED, State.LOST, State.WON]   # the other pages cover it
 	view.visible = flying and not sim is DeepSim
-	deep.show_view(flying and sim is DeepSim)
+	deep.show_view(flying and sim is DeepSim, s == State.BRIEF and sim is DeepSim)
+	deep.thumb = []
+	if sim is DeepSim:
+		sim.stick = Vector2.ZERO
 	sound.loops(s in [State.PLAY, State.LOST, State.WON])
 	screens.open(State.keys()[s].to_lower())
 	deep.button = screens.action_area()

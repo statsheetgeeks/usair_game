@@ -180,62 +180,62 @@ func _fly(path: String, level: Dictionary) -> void:
 ## A load comes down in the circle that was showing when it was dropped, whatever the wind does.
 ## Missions flown from behind the plane
 func _check_deep(s: DeepSim) -> void:
-	# Radar only sees a plane above the rim
-	s.start_over()
-	for high: bool in [false, true]:
-		s.time = 6.0
+	# The plane goes on for as long as it is pushed, the same way at any number of pictures a second
+	var went := []
+	for rate: float in [30.0, 60.0, 120.0]:
+		s.start_over()
 		s.next_wave = s.mission.waves.size()
-		s.things.clear()
-		s.seen = 0.0
-		var found := [false]
-		for i in 60 * 3:
-			s._send(Vector2(0, DeepSim.RIM + 8.0 if high else 20.0))
+		s.at = Vector2(-20, 14)
+		s.stick = Vector2(1, 0)
+		var least := INF
+		for i in int(rate):
+			var before := s.at.x
+			s.step(1.0 / rate)
+			if i > rate * 0.5:
+				least = minf(least, (s.at.x - before) * rate)
+		s.stick = Vector2.ZERO
+		went.append(s.at.x)
+		_expect(least > 20.0, "a held thumb keeps the plane going at %d pictures a second (slowest %.1f)" % [rate, least])
+	_expect(absf(went[0] - went[2]) < 0.6, "the plane goes as far at 30 pictures a second as at 120: %s" % [went])
+
+	# A torpedo hits only when it is ready and aimed ahead of the carrier. A carrier that is missed comes again.
+	for aimed: bool in [false, true]:
+		s.start_over()
+		s.next_wave = s.mission.waves.size()
+		s._appear({"type": "carrier", "x": 180}, 0)
+		s.flat_top.z = 500.0
+		s.flat_top.x = 0.0
+		s.flat_top.cool = 99.0
+		s.press(true)
+		s.press(false)
+		_expect(s.fish.is_empty(), "no torpedo without a steady run")
+		s.press(true)
+		for i in 160:
+			s.step(TICK)
+		_expect(s.at.y < 6.0 and s.p.steady >= 1.0, "holding the button flies a low, steady run")
+		s.at.x = s.flat_top.x + (s.flat_top.way * 26.0 if aimed else 90.0)
+		s.press(false)
+		_expect(s.fish.size() == 1, "letting go drops the torpedo")
+		s.stick = Vector2(0, -1)
+		for i in 60 * 10:
 			s.p.safe = 1.0
 			s.step(TICK)
-			found[0] = found[0] or s.things.any(func(t: DeepSim.Thing) -> bool: return t.kind == "seeker")
-		_expect(found[0] == high, "radar %s a plane %s the rim" % ["finds" if high else "misses", "above" if high else "below"])
+		s.stick = Vector2.ZERO
+		_expect(s.runs == (1 if aimed else 0) and s.wasted == (0 if aimed else 1), "a torpedo %s" % ("aimed ahead turns her away" if aimed else "that goes wide does nothing"))
+		_expect((s.flat_top == null) == aimed, "a carrier that is missed comes again")
 
-	# Rocks hurt when touched and not otherwise, and stop bullets
-	s.start_over()
-	s.things.clear()
-	s._appear({"type": "arch", "x": 0.0, "y": 18.0, "r": 10.0}, 0)
-	var arch := s.things[0]
-	_expect(s.clearance(arch, Vector2(0, 18)) > 5.0 and s.clearance(arch, Vector2(12, 14)) < 0.0, "an arch has a hole and solid legs")
-	for x: float in [0.0, 13.0]:
+	# Ships hurt a low plane and not a high one
+	for high: bool in [false, true]:
+		s.start_over()
+		s.next_wave = s.mission.waves.size()
+		var ship := s._new("destroyer", 0.0, 0.0, 30.0)
+		ship.cool = 99.0
+		s.at = Vector2(0, 14.0 if high else 4.0)
 		s.p.hp = 3
-		s.p.safe = 0.0
-		arch.z = 1.0
-		s.at = Vector2(x, 14)
-		s._meet(arch, 2.0)
-		_expect(s.p.hp == (3 if x == 0.0 else 2), "flying %s an arch leaves %d health" % ["through" if x == 0.0 else "into", s.p.hp])
-	arch.z = 40.0
-	s.at = Vector2(13, 14)
-	s._bolt(Vector3(13, 14, 90), s.at, "wasp")
-	for i in 80:
-		s._step_bolts(TICK)
-	_expect(s.bolts[0].gone and s.p.hp == 2, "rock stops bullets")
-
-	# The last machine's core can't be hurt while an engine is left, and the plane can always get out of its beam
-	s.start_over()
-	s._appear({"type": "boss"}, 0)
-	var full := s.boss.hp
-	s._damage(s.boss, 50)
-	_expect(s.boss.hp == full, "the core is safe behind its engines")
-	for low: bool in [true, false]:
-		s.at = Vector2(0, 5.0 if low else 38.0)
-		s.to = s.at
-		s.slab = 0 if low else 1
-		s.slab_time = 0.0
-		s.p.hp = 3
-		var ticks := 0
-		while s.slab >= 0 and ticks < 300:
-			if s.slab_time > 0.7:   # someone who takes a moment to react
-				s._send(Vector2(0, 24.0 if low else 8.0))
+		for i in 60:
 			s.p.safe = 0.0
-			s.bolts.clear()
 			s.step(TICK)
-			ticks += 1
-		_expect(s.p.hp == 3, "there is time to leave the %s beam" % ("low" if low else "high"))
+		_expect(s.p.hp == (3 if high else 2), "flying %s a ship" % ("over" if high else "into"))
 
 	# A second chance clears the danger, and every checkpoint leads to the end
 	s.p.hp = 0

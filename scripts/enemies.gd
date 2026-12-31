@@ -51,6 +51,6 @@ const KIND := {
 const BLAME := {
 	"scout": "enemy scouts", "twoseater": "two-seater gunners", "ace": "the ace",
 	"nest": "gun nests", "wasp": "the small fighters", "hive": "the carrier machine", "rock": "drifting rocks", "shade": "alien scouts", "blocker": "the blockade", "node": "the mothership's guns", "mind": "the mothership's core", "lander": "alien landers", "moon": "crashes into the Moon", "fort": "strongholds", "turret": "the enemy base's guns", "core": "the enemy base", "engine": "the Giant's guns", "heart": "the Giant's core", "beam": "the Giant's beam", "technical": "gun trucks", "flak": "artillery", "ram": "collisions", "val": "dive bombers", "bomb": "falling bombs",
-	"cliff": "crashes into the rocks", "lancer": "charging machines", "canyon_gun": "gun posts", "laser": "lasers", "guard": "the guardian's guns", "slab": "the guardian's beam",
+	"ship": "flying into ships", "spout": "shells landing in the sea",
 	"destroyer": "destroyers", "diver": "diving planes", "bunker": "strongpoints", "carrier": "the carrier's guns", "tank": "tanks", "sam": "missiles", "seeker": "guided missiles", "decoy": "missiles", "armor": "tank guns", "heat": "overheated engines", "mig": "MiGs on your tail", "balloon": "the guns around the balloons",
 }

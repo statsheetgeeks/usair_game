@@ -96,9 +96,9 @@ The chapter ends with a page about Hiroshima and Nagasaki. There is nothing to p
 
 | Mission | What's new |
 | --- | --- |
-| Canyon Run | You fly from behind the plane. Stay below the canyon's rim to hide from radar, weave between the rocks, and hold targets in the ring to send up to 4 **MISSILES** |
+| Midway in 3D | The second mission of chapter 2, flown from behind the plane. Hold a thumb to one side to keep going that way. Hold **TORPEDO** and stop steering until the lines meet, then let go |
 
-The trial stands outside the story: it is always open, from **New: fly in 3D** on the title page, and Play never leads to it.
+The trial stands outside the story: it is always open, from **New: Midway in 3D** on the title page, and Play never leads to it.
 
 From chapter 9 on, missions use both thumbs. The left thumb moves the plane, fastest nose first, slower sideways and slowest backward. The right thumb turns the nose, and the guns fire wherever it points. Lift the right thumb and the nose follows the flight.
 
@@ -213,10 +213,11 @@ To check that every mission can still be finished on every difficulty and the 3-
 godot --headless --path . --script res://tests/check_mission.gd
 ```
 
-To check the 3D trial with two simulated fingers, and to have the computer fly it with real damage and report its hits (0.1 pays little attention, 1 is perfect):
+To check the 3D trial with two simulated fingers, that it moves smoothly at every screen speed, and to have the computer fly it with real damage and report its hits (0.1 pays little attention, 1 is perfect):
 
 ```
 godot --headless --path . --script res://tests/check_touch_deep.gd
+godot --headless --path . --script res://tests/check_smooth.gd
 godot --headless --path . --script res://tests/play_deep.gd -- 0.1
 ```
 
