@@ -23,6 +23,7 @@ func _init() -> void:
 	]
 	won_title = "Berlin holds on"
 	won_text = "By the end of September 1949, the airlift had brought in about 2.3 million tons. Pilots led by Gail Halvorsen dropped candy on handkerchief parachutes. 31 Americans were among those who died in the effort."
+	solemn = true
 	goal = "loads"
 	goal_label = "Loads landed"
 	supplies_needed = 4

@@ -20,6 +20,7 @@ func _init() -> void:
 	]
 	won_title = "The pictures are in"
 	won_text = "The next day, Major Rudolf Anderson was killed when his U-2 was shot down over Cuba. On October 28, the Soviet Union agreed to remove the missiles. RF-101s kept flying to make sure it did."
+	solemn = true
 	goal = "photos"
 	goal_label = "Photos"
 	supplies_needed = 5

@@ -21,6 +21,7 @@ func _init() -> void:
 	]
 	won_title = "The long way home"
 	won_text = "NATO's bombing lasted 78 days, until Serbian forces agreed to leave Kosovo. B-2s destroyed a third of the targets hit in the first eight weeks. Human Rights Watch counted about 500 civilians killed by NATO's bombs."
+	solemn = true
 	goal = "targets"
 	goal_label = "Targets hit"
 	supplies_needed = 8

@@ -78,6 +78,7 @@ var guards: Array[Array] = []          ## the groups that attack each crew on it
 var roam_gap := 7.0                    ## seconds between enemies that wander over it
 var level_notes: Array[String] = []    ## what each difficulty changes, if it isn't the usual
 var won_text := ""
+var solemn := false                    ## the page after it tells of real deaths, so no ad plays during or after it
 var hints: Array[Dictionary] = []
 var waves: Array[Dictionary] = []
 

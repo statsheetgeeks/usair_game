@@ -21,6 +21,7 @@ func _init() -> void:
 	]
 	won_title = "The strike planes get through"
 	won_text = "This was among the most dangerous flying of the war. Of the 16 airmen in the first eight F-105F crews at Takhli, four were killed, two were captured and two were wounded."
+	solemn = true
 	goal = "sites"
 	goal_label = "Sites destroyed"
 	supplies_needed = 5

@@ -21,6 +21,7 @@ func _init() -> void:
 	]
 	won_title = "The Rangers are on the ground"
 	won_text = "The invasion was meant to remove Panama's leader, Manuel Noriega, who surrendered on January 3, 1990. 23 American troops were killed. The Pentagon counted 202 Panamanian civilians killed, and other estimates are higher."
+	solemn = true
 	goal = "guns"
 	goal_label = "Guns out"
 	orbit = true

@@ -38,13 +38,13 @@ func _draw() -> void:
 	# The logo fills the top, and the plane sits halfway between it and the buttons
 	var logo := Vector2(344, 215)
 	var logo_top := top + 22.0
-	var space := size.y - 206.0 - (logo_top + logo.y)
+	var space := size.y - 240.0 - (logo_top + logo.y)
 	var hero := Vector2(mid + 8.0, logo_top + logo.y + space * 0.46)
 	_drift(now, 9.0, hero.y - 110.0, 230.0, 0.0, 0.85)
 	_drift(now, 14.0, minf(hero.y + 120.0, size.y - 320.0), 300.0, 300.0, 0.9)
 	_drift(now, 34.0, minf(hero.y + 178.0, size.y - 345.0), 380.0, 120.0, 0.95)
 
-	var enemy := Vector2(mid - 118.0 + sin(now * 0.9) * 7.0, hero.y + 132.0 + sin(now * 1.3) * 4.0)
+	var enemy := Vector2(mid - 118.0 + sin(now * 0.9) * 7.0, minf(hero.y + 132.0, size.y - 266.0) + sin(now * 1.3) * 4.0)
 	_smoke(enemy, now)
 	_picture(_enemy, enemy, Vector2(142, 118), sin(now * 1.1) * 0.05)
 	hero += Vector2(sin(now * 0.8) * 5.0, sin(now * 1.25) * 6.0)

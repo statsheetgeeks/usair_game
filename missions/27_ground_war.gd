@@ -21,6 +21,7 @@ func _init() -> void:
 	]
 	won_title = "Kuwait is free"
 	won_text = "The ground offensive ended after 100 hours. A-10 crews claimed 987 tanks and 926 artillery pieces. In one terrible mistake, missiles from A-10s killed nine British soldiers."
+	solemn = true
 	goal = "bombers"
 	goal_label = "Tanks"
 	missiles = "maverick"
