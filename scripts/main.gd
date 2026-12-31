@@ -43,6 +43,8 @@ const MISSIONS := [
 	"res://missions/38_first_contact.gd",
 	"res://missions/39_dark_side.gd",
 	"res://missions/40_one_team.gd",
+	# Trials stand outside the story and stay at the end of this list
+	"res://missions/41_canyon_run.gd",
 ]
 const CLOSING_AFTER := "res://missions/11_leyte.gd"
 const CHAPTERS := ["Chapter 1\nWorld War I, 1918", "Chapter 2\nWorld War II, 1941 to 1942", "Chapter 3\nWorld War II, 1943 to 1945",
@@ -52,7 +54,8 @@ const CHAPTERS := ["Chapter 1\nWorld War I, 1918", "Chapter 2\nWorld War II, 194
 	"Chapter 8\n2001 to the present",
 	"Chapter 9\nThe future: any direction",
 	"Bonus\nSpace training",
-	"Chapter 10\nThe Space Force and the invaders"]
+	"Chapter 10\nThe Space Force and the invaders",
+	"Trial\nFlying in 3D"]
 ## A full-screen ad plays after these missions, each the last of its chapter. The other chapters end on real
 ## deaths, or right after another ad, so they have none.
 const AD_AFTER := [
@@ -92,6 +95,7 @@ var _action_finger := -1         ## the finger on the extra button
 var _taps := {}                  ## where and when each finger touched down
 
 @onready var view: Node2D = $View
+@onready var deep: Node3D = $Deep
 @onready var screens: CanvasLayer = $Screens
 @onready var sound: Node = $Sound
 @onready var ads: Node = $Ads
@@ -115,6 +119,7 @@ func _ready() -> void:
 	screens.missions_opened.connect(func() -> void:
 		screens.show_chapter(missions[next_up()[0]].chapter)
 		_show(State.MISSIONS))
+	screens.trial_opened.connect(func() -> void: _on_chosen(story()))
 	screens.progress_opened.connect(func() -> void: _show(State.PROGRESS))
 	screens.testing_toggled.connect(func() -> void:
 		open_all = not open_all
@@ -160,7 +165,8 @@ func _choose(i: int) -> void:
 	view.art.load_ground(missions[i].ground)
 	view._loaded = missions[i].ground
 	sound.jet(missions[i].jet)
-	view.sim = sim
+	view.sim = null if missions[i].deep else sim
+	deep.open(sim as DeepSim, screens)
 	screens.brief(missions[i])
 	_set_level(clampi(open_levels(i) - 1, 0, level))
 	screens.show_chapter(missions[i].chapter)
@@ -172,7 +178,7 @@ func _choose(i: int) -> void:
 func open_levels(i: int) -> int:
 	if open_all and OS.is_debug_build():
 		return Sim.LEVELS.size()
-	if i > 0 and not medals[i - 1][0][0] and not medals[i][0][0]:
+	if not missions[i].trial and i > 0 and not medals[i - 1][0][0] and not medals[i][0][0]:
 		return 0
 	var n := 1
 	while n < Sim.LEVELS.size() and medals[i][n - 1][0]:
@@ -180,15 +186,20 @@ func open_levels(i: int) -> int:
 	return n
 
 
+## How many missions the story has. The trials come after them.
+func story() -> int:
+	return missions.filter(func(m: Mission) -> bool: return not m.trial).size()
+
+
 ## What the Play button leads to, as [mission, difficulty]: the whole story on Easy, then on Medium, then
 ## on Hard. After that, the first one with an objective left.
 func next_up() -> Array:
 	for l in Sim.LEVELS.size():
-		for i in missions.size():
+		for i in story():
 			if not medals[i][l][0]:
 				return [i, l]
 	for l in Sim.LEVELS.size():
-		for i in missions.size():
+		for i in story():
 			if false in medals[i][l]:
 				return [i, l]
 	return [0, Sim.LEVELS.size() - 1]
@@ -433,9 +444,12 @@ func _show(s: State) -> void:
 	if s == State.MISSIONS:
 		sim.reset()
 	view.title = s in [State.TITLE, State.MISSIONS, State.PROGRESS, State.BRIEF]
-	view.visible = s in [State.PLAY, State.PAUSED, State.LOST, State.WON]   # the other pages cover it
+	var flying := s in [State.PLAY, State.PAUSED, State.LOST, State.WON]   # the other pages cover it
+	view.visible = flying and not sim is DeepSim
+	deep.show_view(flying and sim is DeepSim)
 	sound.loops(s in [State.PLAY, State.LOST, State.WON])
 	screens.open(State.keys()[s].to_lower())
+	deep.button = screens.action_area()
 
 
 func _keys() -> Vector2:
@@ -460,6 +474,8 @@ func _fit() -> void:
 	view.bar_y = 64.0 + top
 	sim.clear_top = view.bar_y + 80.0
 	screens.fit(view.position.x, top)
+	if deep.hud:
+		deep.hud.bar_y = view.bar_y
 
 
 func _on_chosen(i: int) -> void:
@@ -489,7 +505,7 @@ func _on_next() -> void:
 		_on_chosen(MISSIONS.find(CLOSING_AFTER) + 1)
 	elif MISSIONS[current] == CLOSING_AFTER:
 		_show(State.CLOSING)
-	elif current == missions.size() - 1:
+	elif current >= story() - 1:
 		_on_play()
 	else:
 		_on_chosen(current + 1)
@@ -577,7 +593,7 @@ func _on_won() -> void:
 	_ad_due = MISSIONS[current] in AD_AFTER and (first or open_all and OS.is_debug_build()) and ads.ready_for("break")
 	screens.fill_won(sim, best[current][l], record,
 		Sim.LEVELS[_just_opened].name if _just_opened >= 0 else "",
-		"Continue" if MISSIONS[current] == CLOSING_AFTER or current == missions.size() - 1 else "Next chapter" if _ad_due else "Next mission", _ad_due)
+		"Continue" if MISSIONS[current] == CLOSING_AFTER or current == story() - 1 else "Back to the story" if sim.mission.trial else "Next chapter" if _ad_due else "Next mission", _ad_due)
 	_show(State.WON)
 
 

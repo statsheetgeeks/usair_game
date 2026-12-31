@@ -88,6 +88,8 @@ func _fly(path: String, level: Dictionary) -> void:
 	sim.retry()
 	_expect(sim.p.hp == Sim.HEALTH and sim.hits == 3, "a retry repairs the plane and remembers the hits")
 
+	if sim is DeepSim:
+		_check_deep(sim)
 	if sim.mission.bombs:
 		for type: String in ["bunker", "bridge"]:
 			sim.reset()
@@ -163,6 +165,9 @@ func _fly(path: String, level: Dictionary) -> void:
 	# Upgrades and repairs never go past their limits
 	for kind: String in ["repair", "crate"]:
 		for i in 6:
+			if sim is DeepSim:
+				(sim as DeepSim)._new(kind, (sim as DeepSim).at.x, (sim as DeepSim).at.y, 0.5)
+				continue
 			var d := Sim.Drop.new()
 			d.kind = kind
 			d.x = sim.p.x
@@ -173,6 +178,85 @@ func _fly(path: String, level: Dictionary) -> void:
 
 
 ## A load comes down in the circle that was showing when it was dropped, whatever the wind does.
+## Missions flown from behind the plane
+func _check_deep(s: DeepSim) -> void:
+	# Radar only sees a plane above the rim
+	s.start_over()
+	for high: bool in [false, true]:
+		s.time = 6.0
+		s.next_wave = s.mission.waves.size()
+		s.things.clear()
+		s.seen = 0.0
+		var found := [false]
+		for i in 60 * 3:
+			s._send(Vector2(0, DeepSim.RIM + 8.0 if high else 20.0))
+			s.p.safe = 1.0
+			s.step(TICK)
+			found[0] = found[0] or s.things.any(func(t: DeepSim.Thing) -> bool: return t.kind == "seeker")
+		_expect(found[0] == high, "radar %s a plane %s the rim" % ["finds" if high else "misses", "above" if high else "below"])
+
+	# Rocks hurt when touched and not otherwise, and stop bullets
+	s.start_over()
+	s.things.clear()
+	s._appear({"type": "arch", "x": 0.0, "y": 18.0, "r": 10.0}, 0)
+	var arch := s.things[0]
+	_expect(s.clearance(arch, Vector2(0, 18)) > 5.0 and s.clearance(arch, Vector2(12, 14)) < 0.0, "an arch has a hole and solid legs")
+	for x: float in [0.0, 13.0]:
+		s.p.hp = 3
+		s.p.safe = 0.0
+		arch.z = 1.0
+		s.at = Vector2(x, 14)
+		s._meet(arch, 2.0)
+		_expect(s.p.hp == (3 if x == 0.0 else 2), "flying %s an arch leaves %d health" % ["through" if x == 0.0 else "into", s.p.hp])
+	arch.z = 40.0
+	s.at = Vector2(13, 14)
+	s._bolt(Vector3(13, 14, 90), s.at, "wasp")
+	for i in 80:
+		s._step_bolts(TICK)
+	_expect(s.bolts[0].gone and s.p.hp == 2, "rock stops bullets")
+
+	# The last machine's core can't be hurt while an engine is left, and the plane can always get out of its beam
+	s.start_over()
+	s._appear({"type": "boss"}, 0)
+	var full := s.boss.hp
+	s._damage(s.boss, 50)
+	_expect(s.boss.hp == full, "the core is safe behind its engines")
+	for low: bool in [true, false]:
+		s.at = Vector2(0, 5.0 if low else 38.0)
+		s.to = s.at
+		s.slab = 0 if low else 1
+		s.slab_time = 0.0
+		s.p.hp = 3
+		var ticks := 0
+		while s.slab >= 0 and ticks < 300:
+			if s.slab_time > 0.7:   # someone who takes a moment to react
+				s._send(Vector2(0, 24.0 if low else 8.0))
+			s.p.safe = 0.0
+			s.bolts.clear()
+			s.step(TICK)
+			ticks += 1
+		_expect(s.p.hp == 3, "there is time to leave the %s beam" % ("low" if low else "high"))
+
+	# A second chance clears the danger, and every checkpoint leads to the end
+	s.p.hp = 0
+	s.fly_on()
+	_expect(s.p.hp == 3 and s.bolts.is_empty(), "a second chance repairs the plane")
+	for cp in s.mission.checkpoints.size():
+		var ended := [false]
+		var done := func() -> void: ended[0] = true
+		s.won.connect(done)
+		s.reset(cp)
+		var ticks := 0
+		while not ended[0] and ticks < 60 * 300:
+			s.p.safe = 9.0
+			_pilot(s, ticks)
+			s.step(TICK)
+			ticks += 1
+		s.won.disconnect(done)
+		_expect(ended[0], "checkpoint %d leads to the end" % cp)
+	s.start_over()
+
+
 func _check_cargo(sim: Sim) -> void:
 	for wind_at: float in [1.0, 3.5, 9.0]:
 		sim.reset()
@@ -942,6 +1026,9 @@ func _check_levels() -> void:
 
 
 func _pilot(sim: Sim, ticks: int) -> void:
+	if sim is DeepSim:
+		DeepPilot.fly(sim, ticks)
+		return
 	if sim is OpenSim:
 		TestPilot.roam(sim)
 		return

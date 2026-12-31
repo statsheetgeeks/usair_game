@@ -19,7 +19,7 @@ func _run() -> void:
 	var game: Node = load("res://scenes/main.tscn").instantiate()
 	var saved := FileAccess.get_file_as_bytes(game.SAVE) if FileAccess.file_exists(game.SAVE) else PackedByteArray()
 	root.add_child(game)
-	var last: int = game.missions.size() - 1
+	var last: int = game.story() - 1
 	for i in game.missions.size():
 		for l in 3:
 			game.medals[i][l] = [false, false, false]
@@ -51,6 +51,19 @@ func _run() -> void:
 	_is("missions open after an old save", range(last + 1).filter(func(i: int) -> bool: return game.open_levels(i) > 0), [0, 20, 21])
 	game.open_all = true
 	_is("missions open for testing", range(last + 1).all(func(i: int) -> bool: return game.open_levels(i) == 3), true)
+
+	# The trial is open from the start, on its own difficulties, and never changes what Play leads to
+	game.open_all = false
+	for i in game.missions.size():
+		game.medals[i] = [[false, false, false], [false, false, false], [false, false, false]]
+	_is("the trial is open in a new game", game.open_levels(last + 1), 1)
+	game.screens.trial_opened.emit()
+	game._on_fly()
+	game._on_won()
+	_is("the trial opens Medium", game.open_levels(last + 1), 2)
+	_is("the story after the trial", game.next_up(), [0, 0])
+	game.screens.next.emit()
+	_is("Next after the trial", game.current, 0)
 
 	if saved:
 		FileAccess.open(game.SAVE, FileAccess.WRITE).store_buffer(saved)

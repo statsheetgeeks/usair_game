@@ -92,6 +92,14 @@ The chapter ends with a page about Hiroshima and Nagasaki. There is nothing to p
 | 3. Two Bases | Defend your base and destroy theirs. When the satellite is overhead, **HIT THEIRS** or **HELP OURS** strikes the base you're farther from |
 | 4. The Giant | Circle a huge machine to break its engines, staying ahead of its beam, then destroy its core |
 
+**Trial: flying in 3D** (invented)
+
+| Mission | What's new |
+| --- | --- |
+| Canyon Run | You fly from behind the plane. Stay below the canyon's rim to hide from radar, weave between the rocks, and hold targets in the ring to send up to 4 **MISSILES** |
+
+The trial stands outside the story: it is always open, from **New: fly in 3D** on the title page, and Play never leads to it.
+
 From chapter 9 on, missions use both thumbs. The left thumb moves the plane, fastest nose first, slower sideways and slowest backward. The right thumb turns the nose, and the guns fire wherever it points. Lift the right thumb and the nose follows the flight.
 
 **Bonus: Space training** (invented)
@@ -193,6 +201,7 @@ To switch, change `"generic"` to `"historic"` in `scripts/art.gd`. To make a new
 - `scripts/sim.gd` holds the rules. It doesn't draw anything.
 - `scripts/open_sim.gd` adds flying in every direction, only for missions whose file sets `open` (the size of the map). It has the flying, the camera and the flying enemies, and builds only on `sim.gd`, so it can be reused in another game. `open_siege.gd`, `open_bases.gd` and `open_giant.gd` add the goals of missions 2 to 4 in chapter 9.
 - `scripts/open_space.gd` adds drifting and the ships' abilities. `open_training.gd`, `open_contact.gd`, `open_moon.gd` and `open_team.gd` add the goals of the bonus and chapter 10.
+- `scripts/deep_sim.gd` has the rules of a mission flown from behind the plane, for missions whose file sets `deep`. `deep_view.gd` shows it in 3D, `deep_hud.gd` draws the sights and warnings, and `shapes.gd` builds the models out of code, so there are no 3D model files.
 - `scripts/view.gd` draws the battlefield, `scripts/screens.gd` the score and menus, `scripts/front.gd` the picture on the title page, and `scripts/sound.gd` plays the sounds.
 - `scripts/lives.gd` counts the lives, and `scripts/ads.gd` loads and shows the ads with the add-on in `addons/admob` (by Poing Studios, MIT license).
 - `scripts/main.gd` connects them and handles touch, pausing and saving.
@@ -202,6 +211,13 @@ To check that every mission can still be finished on every difficulty and the 3-
 
 ```
 godot --headless --path . --script res://tests/check_mission.gd
+```
+
+To check the 3D trial with two simulated fingers, and to have the computer fly it with real damage and report its hits (0.1 pays little attention, 1 is perfect):
+
+```
+godot --headless --path . --script res://tests/check_touch_deep.gd
+godot --headless --path . --script res://tests/play_deep.gd -- 0.1
 ```
 
 To check that missions unlock in order and that Play and Next lead to the right place:
